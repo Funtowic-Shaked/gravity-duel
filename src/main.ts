@@ -130,7 +130,6 @@ class GameScene extends Phaser.Scene {
 
   private fireBullet() {
     const nose = this.pointAt(this.ship, this.ship.angle, SHIP_NOSE);
-    // TODO (yours): velocity should be ship velocity + Math.cos/sin(ship.angle) * BULLET_SPEED
     const bullet: Bullet = {
       tag: "bullet",
       x: nose.x,
