@@ -9,6 +9,7 @@ export const PLANET_MASS = 2000000;
 export const BULLET_SPEED = 300;
 export const BULLET_LIFE = 2.5;
 export const WORLD = { width: 960, height: 640 };
+
 export interface Body {        
   x: number;
   y: number;
