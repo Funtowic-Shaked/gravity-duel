@@ -1,0 +1,31 @@
+import type { ShipInput } from "../shared/physics";
+import type { NetMessage, SnapshotMessage } from "../shared/messages";
+import { makeInputMessage } from "../shared/messages";
+
+export class Connection {
+  private readonly socket: WebSocket;
+  myId = "";
+  myColor = 0xffffff;
+  latest: SnapshotMessage | null = null;
+
+  constructor(url: string) {
+    this.socket = new WebSocket(url);
+    this.socket.onmessage = (e) => {
+      const msg: NetMessage = JSON.parse(e.data);
+      switch (msg.tag) {
+        case "welcome":
+          this.myId = msg.id;
+          this.myColor = msg.color;
+          break;
+        case "snapshot":
+          this.latest = msg;
+          break;
+      }
+    };
+  }
+
+  sendInput(input: ShipInput) {
+    if (this.socket.readyState !== WebSocket.OPEN) return;
+    this.socket.send(JSON.stringify(makeInputMessage(input)));
+  }
+}
