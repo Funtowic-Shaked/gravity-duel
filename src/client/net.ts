@@ -9,7 +9,6 @@ export class Connection {
   latest: SnapshotMessage | null = null;      // only ever a snapshot
   result: "win" | "lose" | null = null;       // set once, never overwritten
 
-
   constructor(url: string) {
     this.socket = new WebSocket(url);
     this.socket.onmessage = (e) => {
@@ -20,6 +19,8 @@ export class Connection {
           this.myColor = msg.color;
           break;
         case "snapshot":
+          if (this.latest !== null && this.latest.phase === "over" && msg.phase !== "over")
+            this.result = null;
           this.latest = msg;
           break;
         case "win":

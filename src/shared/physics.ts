@@ -150,7 +150,6 @@ export function updateBullets(seconds: number, planet: Planet, bullets: Bullet[]
   for (const bullet of bullets) {
     const gravity = gravityToPlanet(bullet, planet);
     applyGravity(bullet, gravity, seconds);
-    bullets = bullets.filter(b => b.x + b.velX * seconds <= WORLD.width && b.y + b.velY * seconds <= WORLD.height && b.x > 0 && b.y > 0);
     move(bullet, seconds);
     bullet.life -= seconds;
   }
@@ -179,6 +178,7 @@ export function pointAt(body: Body, a: number, r: number) {
 export function findHit(bullet: Bullet, players: Player[]): Player | undefined {
   return players.find(p =>
   p.ship.ownerId !== bullet.ownerId &&
-  Math.hypot(p.ship.x - bullet.x, p.ship.y - bullet.y) < SHIP_BACK
+  Math.hypot(p.ship.x - bullet.x, p.ship.y - bullet.y) < SHIP_BACK 
+  && p.lives > 0
   );
 }

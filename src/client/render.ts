@@ -30,7 +30,8 @@ function drawShip(gfx: Phaser.GameObjects.Graphics, ship: Ship, color: number) {
 }
 
 export function drawResult(text: Phaser.GameObjects.Text, result: "win" | "lose", lives: Phaser.GameObjects.Text) {
-  text.setText(result === "win" ? "You win!" : "You're out!");
-  if(result === "lose")
-    lives.setText("lives: 0");
+    text.setText(result === "win" ? "You win!" : "You're out!");
+    if(result === "lose")
+        lives.setText("lives: 0");
+
 }

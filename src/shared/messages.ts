@@ -34,6 +34,7 @@ export interface SnapshotMessage{
   tag: "snapshot";
   players: Player[];
   bullets: Bullet[];
+  phase: Phase;
 }
 export interface LoseMessage { 
   tag: "lose"; 
@@ -56,8 +57,8 @@ export function makePlayer(id: string, color: number, x: number, y: number): Pla
   };
 }
 
-export function makeSnapshot(players: Player[], bullets: Bullet[]): SnapshotMessage {
-  return { tag: "snapshot", players, bullets };
+export function makeSnapshot(players: Player[], bullets: Bullet[], phase: Phase): SnapshotMessage {
+  return { tag: "snapshot", players, bullets, phase};
 }
 
 export function makeInputMessage(input: ShipInput): InputMessage{
@@ -68,3 +69,4 @@ export function makeInputMessage(input: ShipInput): InputMessage{
 ---------------------------------------------------------------
 */
 export type NetMessage = SnapshotMessage| InputMessage | WelcomeMessage| WinMessage| LoseMessage;   // more message types will join later
+export type Phase = "waiting" | "playing" | "over";

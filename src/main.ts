@@ -35,23 +35,35 @@ class GameScene extends Phaser.Scene {
     // predict between snapshots with the shared physics
     const world = this.net.latest;
     if (world !== null) {
-      for (const p of world.players) {
-        const keys = p.id === this.net.myId ? input : p.input;
-        updateShip(seconds, p.ship, world.bullets, { ...keys, fire: false }, PLANET);
+      if (world.phase === "playing") {
+        for (const p of world.players) {
+          const keys = p.id === this.net.myId ? input : p.input;
+          updateShip(seconds, p.ship, world.bullets, { ...keys, fire: false }, PLANET);
+        }
+        world.bullets = updateBullets(seconds, PLANET, world.bullets);
+        const player = world.players.find((p) => (p.id === this.net.myId));
+        if (player !== undefined) {
+          this.livesText.setText("lives: " + player.lives)
+        }
       }
-      world.bullets = updateBullets(seconds, PLANET, world.bullets);
-      const player = world.players.find( (p) => (p.id === this.net.myId));
-      if(player !== undefined){
-        this.livesText.setText("lives: " + player.lives)
-      } 
     }
     this.draw();
   }
 
   draw() {
     this.gfx.clear();
-    if (this.net.latest) drawWorld(this.gfx, this.net.latest);
+    if (this.net.latest) {
+      drawWorld(this.gfx, this.net.latest);
+      if (this.net.latest.phase === "playing") {
+        this.resultText.setText("")
+      }
+      if (this.net.latest.phase === "waiting") {
+        this.resultText.setText("Waiting for players ...");
+        this.net.result = null;
+      }
+    }
     if (this.net.result) drawResult(this.resultText, this.net.result, this.livesText);
+
   }
 }
 
