@@ -1,5 +1,13 @@
 import { type Ship, type Bullet, type ShipInput, makeShip, makeInput} from "./physics";
 
+/*
+isType
+---------------------------------------------------------------
+*/
+export const isLoseMsg = (x: NetMessage): x is LoseMessage => x.tag === "lose";
+export const isWinMsg = (x: NetMessage): x is WinMessage => x.tag === "win";
+export const isSnapshotMsg = (x: NetMessage): x is SnapshotMessage => x.tag === "snapshot";
+
 
 /*Interfaces
 ---------------------------------------------------------------
@@ -9,6 +17,7 @@ export interface Player {
   ship: Ship;
   color: number;
   input: ShipInput;
+  lives: number;
 }
 export interface WelcomeMessage {
   tag: "welcome";
@@ -26,6 +35,12 @@ export interface SnapshotMessage{
   players: Player[];
   bullets: Bullet[];
 }
+export interface LoseMessage { 
+  tag: "lose"; 
+}
+export interface WinMessage  { 
+  tag: "win"; 
+}
 
 
 /*Makers
@@ -35,8 +50,9 @@ export function makePlayer(id: string, color: number, x: number, y: number): Pla
   return {
     id,
     color,
-    ship: makeShip(x, y),
+    ship: makeShip(x, y, id),
     input: makeInput(),
+    lives: 3
   };
 }
 
@@ -44,11 +60,11 @@ export function makeSnapshot(players: Player[], bullets: Bullet[]): SnapshotMess
   return { tag: "snapshot", players, bullets };
 }
 
-export function makeInputMessage(input: ShipInput){
+export function makeInputMessage(input: ShipInput): InputMessage{
   return {tag: "input", input: input};
 }
 
 /*Types
 ---------------------------------------------------------------
 */
-export type NetMessage = SnapshotMessage| InputMessage | WelcomeMessage ;   // more message types will join later
+export type NetMessage = SnapshotMessage| InputMessage | WelcomeMessage| WinMessage| LoseMessage;   // more message types will join later

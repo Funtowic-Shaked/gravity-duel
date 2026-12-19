@@ -1,9 +1,12 @@
 import Phaser from "phaser";
 import { Keyboard } from "./client/input";
 import { Connection } from "./client/net";
-import { drawWorld } from "./client/render";
+import { drawResult, drawWorld } from "./client/render";
 import { WORLD, updateShip, updateBullets } from "./shared/physics";
 import type { Planet } from "./shared/physics";
+
+
+
 
 const PLANET: Planet = { posX: WORLD.width / 2, posY: WORLD.height / 2 };
 
@@ -11,10 +14,14 @@ class GameScene extends Phaser.Scene {
   private keyboard!: Keyboard;
   private net!: Connection;
   private gfx!: Phaser.GameObjects.Graphics;
+  private resultText!: Phaser.GameObjects.Text;
+  private livesText!: Phaser.GameObjects.Text;
 
   constructor() { super("game"); }
 
   create() {
+    this.resultText = this.add.text(WORLD.width / 2, 40, "", { fontSize: "32px", color: "#ffffff" }).setOrigin(0.5);
+    this.livesText = this.add.text(WORLD.width / 8, 550, "", { fontSize: "18px", color: "#ffffff" }).setOrigin(0.5);
     this.gfx = this.add.graphics();
     this.keyboard = new Keyboard(this);
     this.net = new Connection("ws://localhost:3000");
@@ -27,12 +34,16 @@ class GameScene extends Phaser.Scene {
 
     // predict between snapshots with the shared physics
     const world = this.net.latest;
-    if (world) {
+    if (world !== null) {
       for (const p of world.players) {
         const keys = p.id === this.net.myId ? input : p.input;
         updateShip(seconds, p.ship, world.bullets, { ...keys, fire: false }, PLANET);
       }
       world.bullets = updateBullets(seconds, PLANET, world.bullets);
+      const player = world.players.find( (p) => (p.id === this.net.myId));
+      if(player !== undefined){
+        this.livesText.setText("lives: " + player.lives)
+      } 
     }
     this.draw();
   }
@@ -40,6 +51,7 @@ class GameScene extends Phaser.Scene {
   draw() {
     this.gfx.clear();
     if (this.net.latest) drawWorld(this.gfx, this.net.latest);
+    if (this.net.result) drawResult(this.resultText, this.net.result, this.livesText);
   }
 }
 

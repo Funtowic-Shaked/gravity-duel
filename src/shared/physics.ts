@@ -1,3 +1,4 @@
+import type { Player } from "./messages.ts";
 export const SHIP_NOSE = 14;
 export const SHIP_BACK = 10;
 export const TURN_SPEED = 3.5;
@@ -26,11 +27,13 @@ export interface ShipInput {
 export interface Ship extends Body {
   tag: "ship";
   angle: number;
+  ownerId: string
 }
 
 export interface Bullet extends Body {
   tag: "bullet";
   life: number;
+  ownerId: string;
 }
 
 export interface Planet {
@@ -51,8 +54,8 @@ const isShip = (x: Entity): x is Ship => x.tag === "ship";
 const isBullet = (x: Entity): x is Bullet => x.tag === "bullet";
 
 //makers
-export function makeShip(x: number, y: number): Ship{
-  return{tag: "ship", angle: -Math.PI / 2, velY: 0, velX: 0, y: y, x: x};
+export function makeShip(x: number, y: number, ownerId: string): Ship{
+  return{tag: "ship", angle: -Math.PI / 2, velY: 0, velX: 0, y: y, x: x, ownerId: ownerId};
 }
 
 export function makeInput(): ShipInput{
@@ -164,6 +167,7 @@ export function fireBullet(ship: Ship, bullets: Bullet[]) {
     velX: ship.velX + Math.cos(ship.angle) * BULLET_SPEED,
     velY: ship.velY + Math.sin(ship.angle) * BULLET_SPEED,
     life: BULLET_LIFE,
+    ownerId: ship.ownerId
   };
   bullets.push(bullet);
 }
@@ -171,4 +175,10 @@ export function fireBullet(ship: Ship, bullets: Bullet[]) {
 // a point at distance r from the body's centre, in direction a
 export function pointAt(body: Body, a: number, r: number) {
   return { x: body.x + Math.cos(a) * r, y: body.y + Math.sin(a) * r };
+}
+export function findHit(bullet: Bullet, players: Player[]): Player | undefined {
+  return players.find(p =>
+  p.ship.ownerId !== bullet.ownerId &&
+  Math.hypot(p.ship.x - bullet.x, p.ship.y - bullet.y) < SHIP_BACK
+  );
 }

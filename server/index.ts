@@ -1,5 +1,5 @@
 import { WebSocketServer, WebSocket } from "ws";
-import { updateShip, updateBullets, WORLD } from "../src/shared/physics";
+import { updateShip, updateBullets, WORLD, findHit } from "../src/shared/physics";
 import type { Bullet, Planet } from "../src/shared/physics";
 import type { NetMessage, Player } from "../src/shared/messages";
 import { makePlayer, makeSnapshot } from "../src/shared/messages";
@@ -9,9 +9,10 @@ const wss = new WebSocketServer({ port: 3000 });
 const players = new Map<WebSocket, Player>();
 let bullets: Bullet[] = [];
 const planet: Planet = { posX: WORLD.width / 2, posY: WORLD.height / 2 };
-
 const TICK_RATE = 60;
 let tickCount = 0;
+let someOneLost = false;
+let gameOver = false;
 
 setInterval(() => {
     const seconds = 1 / TICK_RATE;
@@ -20,13 +21,37 @@ setInterval(() => {
         player.input.fire = false;                       // fire once per press
     }
     bullets = updateBullets(seconds, planet, bullets); // ONCE per tick, outside the loop
-
+    const players_ = [...players.values()];
+    bullets = bullets.filter(bullet => {
+    const hit = findHit(bullet, players_);
+    if (hit === undefined) return true;   // no hit → keep the bullet
+    hit.lives--;
+    return false;                         // hit → remove the bullet
+    });
+    for (const [socket, p] of players) {
+        if (p.lives <= 0){
+            socket.send(JSON.stringify({ tag: "lose" }));
+            console.log("left")
+            players.delete(socket);
+            console.log(players.size)
+            someOneLost = true;
+        }
+    }
+    console.log(gameOver);
+    if(players.size === 1 && someOneLost && !gameOver){
+        [...players.keys()][0].send(JSON.stringify({ tag: "win" }));
+        gameOver = true;
+        
+    }
+    
+            
     if (tickCount % 3 === 0) {                         // 20 snapshots/sec
         const snapshot = JSON.stringify(makeSnapshot([...players.values()], bullets));
         for (const client of wss.clients) client.send(snapshot);
     }
     tickCount++;
 }, 1000 / TICK_RATE);
+
 
 wss.on("connection", (socket) => {
     const color = freeColors.shift() ?? 0xffffff;
@@ -50,6 +75,7 @@ wss.on("connection", (socket) => {
     socket.on("close", () => {
         console.log("player left", player.id);
         players.delete(socket);                    // gone from the next snapshot automatically
+        if(players.size === 0) gameOver = false;
         if (color !== 0xffffff) freeColors.push(color);
     });
 });

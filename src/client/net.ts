@@ -1,12 +1,14 @@
 import type { ShipInput } from "../shared/physics";
-import type { NetMessage, SnapshotMessage } from "../shared/messages";
+import type {NetMessage, SnapshotMessage} from "../shared/messages";
 import { makeInputMessage } from "../shared/messages";
 
 export class Connection {
   private readonly socket: WebSocket;
   myId = "";
   myColor = 0xffffff;
-  latest: SnapshotMessage | null = null;
+  latest: SnapshotMessage | null = null;      // only ever a snapshot
+  result: "win" | "lose" | null = null;       // set once, never overwritten
+
 
   constructor(url: string) {
     this.socket = new WebSocket(url);
@@ -19,6 +21,12 @@ export class Connection {
           break;
         case "snapshot":
           this.latest = msg;
+          break;
+        case "win":
+          this.result = "win";
+          break;
+        case "lose":
+          this.result = "lose";
           break;
       }
     };

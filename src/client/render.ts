@@ -1,11 +1,11 @@
 import Phaser from "phaser";
-import { pointAt, SHIP_BACK, SHIP_NOSE, PLANET_RADIUS, WORLD } from "../shared/physics";
+import { pointAt, SHIP_BACK, SHIP_NOSE, PLANET_RADIUS, WORLD} from "../shared/physics";
 import type { Ship } from "../shared/physics";
-import type { SnapshotMessage } from "../shared/messages";
+import type {SnapshotMessage } from "../shared/messages";
 
 
 export function drawWorld(gfx: Phaser.GameObjects.Graphics, snapshot: SnapshotMessage) {
-     // planet
+    // planet
     gfx.fillStyle(0x3b4cca);
     gfx.fillCircle(WORLD.width / 2, WORLD.height / 2, PLANET_RADIUS);
     
@@ -27,4 +27,10 @@ function drawShip(gfx: Phaser.GameObjects.Graphics, ship: Ship, color: number) {
   gfx.fillStyle(color);
   gfx.fillTriangle(nose.x, nose.y, backRight.x, backRight.y, backLeft.x, backLeft.y);
   // nose / backRight / backLeft + fillStyle(color) + fillTriangle
+}
+
+export function drawResult(text: Phaser.GameObjects.Text, result: "win" | "lose", lives: Phaser.GameObjects.Text) {
+  text.setText(result === "win" ? "You win!" : "You're out!");
+  if(result === "lose")
+    lives.setText("lives: 0");
 }
