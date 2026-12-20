@@ -1,14 +1,14 @@
 import Phaser from "phaser";
 import { Keyboard } from "./client/input";
 import { Connection } from "./client/net";
-import { drawResult, drawWorld } from "./client/render";
-import { WORLD, updateShip, updateBullets } from "./shared/physics";
+import { drawBackGround, drawResult, drawWorld } from "./client/render";
+import { WORLD, PLANET_RADIUS, updateShip, updateBullets } from "./shared/physics";
 import type { Planet } from "./shared/physics";
 
 
 
 
-const PLANET: Planet = { posX: WORLD.width / 2, posY: WORLD.height / 2 };
+const PLANET: Planet = { posX: WORLD.width / 2, posY: WORLD.height / 2, radius: PLANET_RADIUS };
 
 class GameScene extends Phaser.Scene {
   private keyboard!: Keyboard;
@@ -24,7 +24,7 @@ class GameScene extends Phaser.Scene {
     this.livesText = this.add.text(WORLD.width / 8, 550, "", { fontSize: "18px", color: "#ffffff" }).setOrigin(0.5);
     this.gfx = this.add.graphics();
     this.keyboard = new Keyboard(this);
-    this.net = new Connection("ws://localhost:3000");
+    this.net = new Connection(import.meta.env.VITE_SERVER_URL ?? "ws://localhost:3000");
   }
 
   update(_time: number, delta: number) {
@@ -38,9 +38,9 @@ class GameScene extends Phaser.Scene {
       if (world.phase === "playing") {
         for (const p of world.players) {
           const keys = p.id === this.net.myId ? input : p.input;
-          updateShip(seconds, p.ship, world.bullets, { ...keys, fire: false }, PLANET);
+          updateShip(seconds, p.ship, world.bullets, { ...keys, fire: false }, [PLANET]);
         }
-        world.bullets = updateBullets(seconds, PLANET, world.bullets);
+        world.bullets = updateBullets(seconds, [PLANET], world.bullets);
         const player = world.players.find((p) => (p.id === this.net.myId));
         if (player !== undefined) {
           this.livesText.setText("lives: " + player.lives)
@@ -53,13 +53,13 @@ class GameScene extends Phaser.Scene {
   draw() {
     this.gfx.clear();
     if (this.net.latest) {
+      drawBackGround(this.gfx, this.net.stars);
       drawWorld(this.gfx, this.net.latest);
       if (this.net.latest.phase === "playing") {
         this.resultText.setText("")
       }
       if (this.net.latest.phase === "waiting") {
         this.resultText.setText("Waiting for players ...");
-        this.net.result = null;
       }
     }
     if (this.net.result) drawResult(this.resultText, this.net.result, this.livesText);

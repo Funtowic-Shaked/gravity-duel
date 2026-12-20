@@ -11,6 +11,7 @@ export const BULLET_SPEED = 300;
 export const BULLET_LIFE = 2.5;
 export const WORLD = { width: 960, height: 640 };
 
+
 export interface Body {
   x: number;
   y: number;
@@ -27,18 +28,43 @@ export interface ShipInput {
 export interface Ship extends Body {
   tag: "ship";
   angle: number;
-  ownerId: string
+  ownerId: string;
+  color: number;
+}
+
+export interface Range{
+    start: number;
+    end: number;
+}
+
+export interface Size{
+    sizeRange: Range;
+    alphaRange: Range;
 }
 
 export interface Bullet extends Body {
   tag: "bullet";
   life: number;
   ownerId: string;
+  color: number;
+}
+
+
+export interface Star {
+  size: number;
+  alpha: number;
+  pos: Position;
+}
+
+export interface Position {
+  x: number;
+  y: number;
 }
 
 export interface Planet {
   posX: number;
   posY: number;
+  radius: number;
 }
 
 export interface Gravity {
@@ -54,8 +80,15 @@ const isShip = (x: Entity): x is Ship => x.tag === "ship";
 const isBullet = (x: Entity): x is Bullet => x.tag === "bullet";
 
 //makers
-export function makeShip(x: number, y: number, ownerId: string): Ship{
-  return{tag: "ship", angle: -Math.PI / 2, velY: 0, velX: 0, y: y, x: x, ownerId: ownerId};
+export function makeSize(sizeRange: Range, alphaRange: Range):Size{
+    return {sizeRange: sizeRange, alphaRange: alphaRange};
+}
+
+export function makeRange(start: number, end: number):Range{
+    return {start: start, end: end};
+}
+export function makeShip(x: number, y: number, ownerId: string, color: number): Ship{
+  return{tag: "ship", angle: -Math.PI / 2, velY: 0, velX: 0, y: y, x: x, ownerId: ownerId, color: color};
 }
 
 export function makeInput(): ShipInput{
@@ -136,27 +169,34 @@ export function landOnPlanet(ship: Ship, gravity: Gravity, planet: Planet) {
     ship.velY -= inward * gravity.directionY;
   }
 }
-export function updateShip(seconds: number, ship: Ship, bullets: Bullet[], shipInput: ShipInput, planet: Planet) {
-  const gravity = gravityToPlanet(ship, planet);
-  applyInput(ship, bullets, shipInput, gravity, seconds);
-  applyGravity(ship, gravity, seconds);
-  if (contactWithPlanet(ship, gravity)) {
-    landOnPlanet(ship, gravity, planet);
+export function updateShip(seconds: number, ship: Ship, bullets: Bullet[], shipInput: ShipInput, planets: Planet[]) {
+  let nearest: Gravity | undefined;
+  for (const planet of planets) {
+      const gravity = gravityToPlanet(ship, planet);
+      applyGravity(ship, gravity, seconds);
+      if (nearest === undefined || gravity.dist < nearest.dist) nearest = gravity;
   }
-  move(ship, seconds);
-}
+  if(nearest !== undefined)
+    applyInput(ship, bullets, shipInput, nearest, seconds);
 
-export function updateBullets(seconds: number, planet: Planet, bullets: Bullet[]) {
+  const touching = planets.find(p => contactWithPlanet(ship, gravityToPlanet(ship, p)));
+    if (touching !== undefined) {
+      landOnPlanet(ship, gravityToPlanet(ship, touching), touching);
+  }
+    move(ship, seconds);
+  }
+
+export function updateBullets(seconds: number, planets: Planet[], bullets: Bullet[]) {
   for (const bullet of bullets) {
-    const gravity = gravityToPlanet(bullet, planet);
-    applyGravity(bullet, gravity, seconds);
+    for (const planet of planets) {
+      applyGravity(bullet, gravityToPlanet(bullet, planet), seconds);
+    }
     move(bullet, seconds);
     bullet.life -= seconds;
   }
   // keep only bullets that are still alive and didn't hit the planet
-  return bullets.filter(b => b.life > 0 && !contactWithPlanet(b, gravityToPlanet(b, planet)) && b.x >= 0 && b.x <= WORLD.width && b.y >= 0 && b.y <= WORLD.height);
+  return bullets.filter(b => b.life > 0 && !planets.some(p => contactWithPlanet(b, gravityToPlanet(b, p))) && b.x >= 0 && b.x <= WORLD.width && b.y >= 0 && b.y <= WORLD.height);
 }
-
 export function fireBullet(ship: Ship, bullets: Bullet[]) {
   const nose = pointAt(ship, ship.angle, SHIP_NOSE);
   const bullet: Bullet = {
@@ -166,7 +206,8 @@ export function fireBullet(ship: Ship, bullets: Bullet[]) {
     velX: ship.velX + Math.cos(ship.angle) * BULLET_SPEED,
     velY: ship.velY + Math.sin(ship.angle) * BULLET_SPEED,
     life: BULLET_LIFE,
-    ownerId: ship.ownerId
+    ownerId: ship.ownerId,
+    color: ship.color
   };
   bullets.push(bullet);
 }

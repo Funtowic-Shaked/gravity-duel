@@ -1,4 +1,4 @@
-import { type Ship, type Bullet, type ShipInput, makeShip, makeInput} from "./physics";
+import { type Ship, type Bullet, type ShipInput, makeShip, makeInput, type Star} from "./physics";
 
 /*
 isType
@@ -23,6 +23,7 @@ export interface WelcomeMessage {
   tag: "welcome";
   color: number;
   id: string;
+  stars: Star[];
 }
 
 export interface InputMessage {
@@ -51,7 +52,7 @@ export function makePlayer(id: string, color: number, x: number, y: number): Pla
   return {
     id,
     color,
-    ship: makeShip(x, y, id),
+    ship: makeShip(x, y, id, color),
     input: makeInput(),
     lives: 3
   };

@@ -1,4 +1,4 @@
-import type { ShipInput } from "../shared/physics";
+import type { ShipInput, Star } from "../shared/physics";
 import type {NetMessage, SnapshotMessage} from "../shared/messages";
 import { makeInputMessage } from "../shared/messages";
 
@@ -6,6 +6,7 @@ export class Connection {
   private readonly socket: WebSocket;
   myId = "";
   myColor = 0xffffff;
+  stars: Star[] = [];
   latest: SnapshotMessage | null = null;      // only ever a snapshot
   result: "win" | "lose" | null = null;       // set once, never overwritten
 
@@ -17,6 +18,7 @@ export class Connection {
         case "welcome":
           this.myId = msg.id;
           this.myColor = msg.color;
+          this.stars = msg.stars;
           break;
         case "snapshot":
           if (this.latest !== null && this.latest.phase === "over" && msg.phase !== "over")
