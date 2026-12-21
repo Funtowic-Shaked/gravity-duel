@@ -1,4 +1,4 @@
-import { type Ship, type Bullet, type ShipInput, makeShip, makeInput, type Star, type Planet} from "./physics";
+import { type Ship, type Bullet, type ShipInput, makeShip, makeInput, type Star, type Planet, type Asteroid} from "./physics";
 import type { ModeId } from "./modes";
 /*
 isType
@@ -41,6 +41,7 @@ export interface SnapshotMessage{
   tag: "snapshot";
   players: Player[];
   bullets: Bullet[];
+  asteroids: Asteroid[];
   phase: Phase;
   startsIn: number | null;   // seconds until the round starts, null = not enough players yet
 }
@@ -49,6 +50,13 @@ export interface LoseMessage {
 }
 export interface WinMessage  { 
   tag: "win"; 
+}
+// one-time event: something blew up at (x, y). size = radius of what exploded
+export interface ExplosionMessage {
+  tag: "explosion";
+  x: number;
+  y: number;
+  size: number;
 }
 
 
@@ -65,8 +73,8 @@ export function makePlayer(id: string, color: number, x: number, y: number, team
   };
 }
 
-export function makeSnapshot(players: Player[], bullets: Bullet[], phase: Phase, startsIn: number | null): SnapshotMessage {
-  return { tag: "snapshot", players, bullets, phase, startsIn};
+export function makeSnapshot(players: Player[], bullets: Bullet[], asteroids: Asteroid[], phase: Phase, startsIn: number | null): SnapshotMessage {
+  return { tag: "snapshot", players, bullets, asteroids, phase, startsIn};
 }
 
 export function makeInputMessage(input: ShipInput): InputMessage{
@@ -80,5 +88,5 @@ export function makeJoinMessage(mode: ModeId){
 /*Types
 ---------------------------------------------------------------
 */
-export type NetMessage = SnapshotMessage| InputMessage | WelcomeMessage| WinMessage| LoseMessage | JoinMessage;   // more message types will join later
+export type NetMessage = SnapshotMessage| InputMessage | WelcomeMessage| WinMessage| LoseMessage | JoinMessage | ExplosionMessage;   // more message types will join later
 export type Phase = "waiting" | "playing" | "over";

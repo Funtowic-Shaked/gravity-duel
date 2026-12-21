@@ -1,5 +1,5 @@
 import type { Planet, ShipInput, Star } from "../shared/physics";
-import type {NetMessage, SnapshotMessage} from "../shared/messages";
+import type {ExplosionMessage, NetMessage, SnapshotMessage} from "../shared/messages";
 import { makeInputMessage } from "../shared/messages";
 import type { ModeId } from "../shared/modes";
 
@@ -9,6 +9,7 @@ export class Connection {
   myColor = 0xffffff;
   stars: Star[] = [];
   planets: Planet[] = [];                     // the room's map, from the welcome
+  explosions: ExplosionMessage[] = [];        // new explosions, the scene takes them every frame
   latest: SnapshotMessage | null = null;      // only ever a snapshot
   result: "win" | "lose" | null = null;       // set once, never overwritten
 
@@ -30,6 +31,9 @@ export class Connection {
           if (this.latest !== null && this.latest.phase === "over" && msg.phase !== "over")
             this.result = null;
           this.latest = msg;
+          break;
+        case "explosion":
+          this.explosions.push(msg);
           break;
         case "win":
           this.result = "win";

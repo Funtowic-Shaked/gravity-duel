@@ -1,5 +1,6 @@
-import type { Bullet, Planet, Star } from "../src/shared/physics";
-import { WORLD, updateShip, updateBullets, findHit, makeShip } from "../src/shared/physics";
+import type { Asteroid, Bullet, Planet, Star } from "../src/shared/physics";
+import { WORLD, updateShip, updateBullets, findHit, makeShip, updateAsteroids, contactWithPlanet, gravityToPlanet, outsideWorld, ASTEROID_MARGIN, SHIP_BACK } from "../src/shared/physics";
+import { randomAsteroid, ASTEROIDS } from "./asteroids";
 import { type Player, makePlayer, makeSnapshot } from "../src/shared/messages";
 import type { Phase, NetMessage } from "../src/shared/messages";
 import { clamp } from "./validate";
@@ -20,6 +21,8 @@ export class Room {
     private freeColors: number[];
     private players = new Map<WebSocket, Player>();
     private bullets: Bullet[] = [];
+    private asteroids: Asteroid[] = [];
+    private nextAsteroid = 2 * Room.TICK_RATE;   // tick when the next asteroid flies in
     private stars: Star[];
     private planets: Planet[];
     private phase: Phase = "waiting";
@@ -64,6 +67,7 @@ export class Room {
         if (this.phase === "waiting" && this.startsIn() === 0) {
             this.startRound();
         }
+        this.tickAsteroids(seconds);   // asteroids fly in every phase, so the waiting screen is alive too
         if (this.phase === "playing") {
             for (const player of this.players.values()) {
                 if (player.lives > 0) {
@@ -81,6 +85,7 @@ export class Room {
                 if (hit.lives <= 0) justDied.push(hit);
                 return false;
             });
+            this.asteroidHits(players_, justDied);
             // a team is out when none of its ships has lives left -> everyone on it lost
             const teamAlive = (team: number) => players_.some(p => p.ship.team === team && p.lives > 0);
             const outTeams = new Set(justDied.map(p => p.ship.team).filter(t => !teamAlive(t)));
@@ -102,13 +107,55 @@ export class Room {
             }
         }
         if (this.tickCount % 3 === 0) {                         // 20 snapshots/sec
-            const snapshot = JSON.stringify(makeSnapshot([...this.players.values()], this.bullets, this.phase, this.phase === "waiting" ? this.startsIn() : null));
+            const snapshot = JSON.stringify(makeSnapshot([...this.players.values()], this.bullets, this.asteroids, this.phase, this.phase === "waiting" ? this.startsIn() : null));
             for (const socket of this.players.keys()) {
                 socket.send(snapshot);
             }
         }
         this.tickCount++;
     }
+    // spawn new asteroids, move them, and blow up the ones that hit a planet or left the screen
+    private tickAsteroids(seconds: number) {
+        if (this.tickCount >= this.nextAsteroid) {
+            if (this.asteroids.length < ASTEROIDS.max) this.asteroids.push(randomAsteroid());
+            const wait = ASTEROIDS.every.start + Math.random() * (ASTEROIDS.every.end - ASTEROIDS.every.start);
+            this.nextAsteroid = this.tickCount + Math.round(wait * Room.TICK_RATE);
+        }
+        updateAsteroids(seconds, this.planets, this.asteroids);
+        this.asteroids = this.asteroids.filter(a => {
+            if (this.planets.some(p => contactWithPlanet(a, gravityToPlanet(a, p)))) {
+                this.explode(a.x, a.y, a.radius);   // crashed into a planet
+                return false;
+            }
+            return !outsideWorld(a, ASTEROID_MARGIN);
+        });
+    }
+
+    // while playing: bullets break asteroids, and an asteroid that hits a ship costs it a life
+    private asteroidHits(players: Player[], justDied: Player[]) {
+        this.asteroids = this.asteroids.filter(a => {
+            const bullet = this.bullets.find(b => Math.hypot(b.x - a.x, b.y - a.y) < a.radius);
+            if (bullet !== undefined) {
+                this.bullets = this.bullets.filter(b => b !== bullet);
+                this.explode(a.x, a.y, a.radius * 0.7);
+                return false;
+            }
+            const ship = players.find(p => p.lives > 0 && Math.hypot(p.ship.x - a.x, p.ship.y - a.y) < a.radius + SHIP_BACK);
+            if (ship !== undefined) {
+                ship.lives--;
+                if (ship.lives <= 0) justDied.push(ship);
+                this.explode(a.x, a.y, a.radius);
+                return false;
+            }
+            return true;
+        });
+    }
+
+    // an explosion is an EVENT (like win/lose): sent once, the clients play the effect
+    private explode(x: number, y: number, size: number) {
+        this.broadcast({ tag: "explosion", x, y, size });
+    }
+
     handleMessage(socket: WebSocket, data: string) {
         try {
             const player = this.players.get(socket);

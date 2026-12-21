@@ -12,6 +12,7 @@ export const MAX_SPEED = 350;         // speed limiter for ships, px/s
 export const BULLET_SPEED = 300;
 export const BULLET_LIFE = 2.5;
 export const WORLD = { width: 1600, height: 900 };
+export const ASTEROID_MARGIN = 80;   // asteroids are removed once this far outside the screen
 
 
 export interface Body {
@@ -55,6 +56,14 @@ export interface Bullet extends Body {
 }
 
 
+export interface Asteroid extends Body {
+  tag: "asteroid";
+  radius: number;
+  angle: number;   // current rotation (just for drawing)
+  spin: number;    // rotation speed, rad/s
+  seed: number;    // picks the rock's bumpy outline, so every player sees the same shape
+}
+
 export interface Star {
   size: number;
   alpha: number;
@@ -81,10 +90,11 @@ export interface Gravity {
   radius: number;   // radius of the planet this gravity comes from
 }
 
-export type Entity = Ship | Bullet;
+export type Entity = Ship | Bullet | Asteroid;
 
 const isShip = (x: Entity): x is Ship => x.tag === "ship";
 const isBullet = (x: Entity): x is Bullet => x.tag === "bullet";
+const isAsteroid = (x: Entity): x is Asteroid => x.tag === "asteroid";
 
 //makers
 export function makeSize(sizeRange: Range, alphaRange: Range):Size{
@@ -168,6 +178,7 @@ export function wrap(value: number, max: number): number {
 export function contactWithPlanet(body: Entity, gravity: Gravity): boolean {
   if (isShip(body)) return gravity.dist < gravity.radius + SHIP_BACK;
   if (isBullet(body)) return gravity.dist < gravity.radius;
+  if (isAsteroid(body)) return gravity.dist < gravity.radius + body.radius;
   return false;
 }
 
@@ -208,6 +219,22 @@ export function limitSpeed(body: Body, max: number) {
     body.velX *= max / speed;
     body.velY *= max / speed;
   }
+}
+
+// asteroids fall like bullets (pulled by every planet) and spin; the server decides crashes
+export function updateAsteroids(seconds: number, planets: Planet[], asteroids: Asteroid[]) {
+  for (const asteroid of asteroids) {
+    for (const planet of planets) {
+      applyGravity(asteroid, gravityToPlanet(asteroid, planet), seconds);
+    }
+    limitSpeed(asteroid, MAX_SPEED);
+    move(asteroid, seconds);
+    asteroid.angle += asteroid.spin * seconds;
+  }
+}
+
+export function outsideWorld(body: Body, margin: number): boolean {
+  return body.x < -margin || body.x > WORLD.width + margin || body.y < -margin || body.y > WORLD.height + margin;
 }
 
 export function updateBullets(seconds: number, planets: Planet[], bullets: Bullet[]) {

@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { pointAt, SHIP_BACK, SHIP_NOSE } from "../shared/physics";
-import type { Planet, Ship, ShipInput, Star } from "../shared/physics";
+import type { Asteroid, Planet, Ship, ShipInput, Star } from "../shared/physics";
 import type {SnapshotMessage } from "../shared/messages";
 
 // blues/purples mixed with reds (crimson, magenta, red-orange) so the sky isn't all one tone
@@ -54,11 +54,37 @@ export function drawWorld(gfx: Phaser.GameObjects.Graphics, snapshot: SnapshotMe
         gfx.fillCircle(bullet.x, bullet.y, 1.2);
     }
 
+    for (const asteroid of snapshot.asteroids) {
+        drawAsteroid(gfx, asteroid);
+    }
+
     // ships
     for (const player of snapshot.players) {
         if (player.lives > 0)
             drawShip(gfx, player.ship, player.input);
     }
+}
+
+// a bumpy rock: 10 points around a circle, each pushed in a bit by a fixed pseudo-random amount
+function drawAsteroid(gfx: Phaser.GameObjects.Graphics, a: Asteroid) {
+    const points: { x: number; y: number }[] = [];
+    for (let k = 0; k < 10; k++) {
+        const bump = 0.72 + 0.28 * fract(Math.sin((k + 1) * 12.9898 + a.seed) * 43758.5453);
+        const ang = a.angle + (k / 10) * Math.PI * 2;
+        points.push({ x: a.x + Math.cos(ang) * a.radius * bump, y: a.y + Math.sin(ang) * a.radius * bump });
+    }
+    gfx.fillStyle(0x5e5048, 1);
+    fillPoly(gfx, points);
+    // two craters, rotating with the rock
+    gfx.fillStyle(0x3f352f, 0.9);
+    gfx.fillCircle(a.x + Math.cos(a.angle) * a.radius * 0.35, a.y + Math.sin(a.angle) * a.radius * 0.35, a.radius * 0.22);
+    gfx.fillCircle(a.x + Math.cos(a.angle + 2.4) * a.radius * 0.3, a.y + Math.sin(a.angle + 2.4) * a.radius * 0.3, a.radius * 0.15);
+    gfx.lineStyle(1.5, 0x9c8a7a, 0.9);
+    strokePoly(gfx, points);
+}
+
+function fract(v: number): number {
+    return v - Math.floor(v);
 }
 
 function drawPlanet(gfx: Phaser.GameObjects.Graphics, x: number, y: number, r: number) {

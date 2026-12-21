@@ -2,7 +2,8 @@ import Phaser from "phaser";
 import { Keyboard } from "./client/input";
 import { Connection } from "./client/net";
 import { drawBackGround, drawResult, drawWorld } from "./client/render";
-import { WORLD, updateShip, updateBullets } from "./shared/physics";
+import { WORLD, updateShip, updateBullets, updateAsteroids } from "./shared/physics";
+import { Effects } from "./client/effects";
 import "./style.css";
 import type { ModeId } from "./shared/modes";
 import { MenuScene } from "./client/menu"
@@ -20,6 +21,7 @@ class GameScene extends Phaser.Scene {
   private resultText!: Phaser.GameObjects.Text;
   private livesText!: Phaser.GameObjects.Text;
   private mode!: ModeId;
+  private effects = new Effects();   // explosion particles
   private leaving = false;   // true once the game ended and we're heading back to the menu
 
   constructor() { super("game"); }
@@ -27,6 +29,7 @@ class GameScene extends Phaser.Scene {
      this.mode= data.mode
      // the scene object is reused for the next game, so reset its flags
      this.leaving = false;
+     this.effects = new Effects();
      this.bgDrawn = false;
   }
   create() {
@@ -49,6 +52,7 @@ class GameScene extends Phaser.Scene {
     // predict between snapshots with the shared physics
     const world = this.net.latest;
     if (world !== null) {
+      updateAsteroids(seconds, this.net.planets, world.asteroids);   // asteroids move in every phase
       if (world.phase === "playing") {
         for (const p of world.players) {
           const keys = p.id === this.net.myId ? input : p.input;
@@ -61,6 +65,13 @@ class GameScene extends Phaser.Scene {
         }
       }
     }
+    // explosions the server told us about: particles + a small screen shake for big ones
+    for (const e of this.net.explosions) {
+      this.effects.explode(e.x, e.y, e.size);
+      if (e.size > 14) this.cameras.main.shake(180, 0.002 + e.size * 0.0002);
+    }
+    this.net.explosions = [];
+    this.effects.update(seconds);
     this.draw();
   }
 
@@ -73,6 +84,7 @@ class GameScene extends Phaser.Scene {
     this.gfx.clear();
     if (this.net.latest) {
       drawWorld(this.gfx, this.net.latest, this.net.planets);
+      this.effects.draw(this.gfx);
       if (this.net.latest.phase === "playing") {
         this.resultText.setText("")
       }
