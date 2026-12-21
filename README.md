@@ -12,9 +12,9 @@ An online multiplayer space shooter that runs in the browser. Ships fly around a
 |-------|---------|-------|
 | 1v1   | 2       | Last ship flying wins |
 | 3 FFA | 3       | Free for all, last ship flying wins |
-| 2v2   | 4       | Blue team vs red team, no friendly fire, the last team with a ship left wins |
+| Teams | 4 to 8 (even) | Blue team vs red team, no friendly fire, the last team with a ship left wins. Starts right away with 8 players, or after the same even number of players (4 or more) has waited 30 seconds |
 
-Pick a mode in the menu and you are matched into an open room for that mode. The round starts when the room is full. When it ends you see the result and go back to the menu.
+Pick a mode in the menu and you are matched into an open room for that mode. The round starts when the room is full (or, in Teams, after the 30 second countdown). When it ends you see the result and go back to the menu.
 
 ## Controls
 
@@ -74,7 +74,7 @@ The client connects to `VITE_SERVER_URL` if it is set, otherwise to `ws://localh
 ```
 server/
   index.ts       WebSocket server, matchmaking, the global tick loop
-  room.ts        one match: players, bullets, phases, hits, win/lose, teams
+  room.ts        one match: players, bullets, phases, start countdown, hits, win/lose, teams
   maps.ts        planets and the random star field
   validate.ts    input clamping
 src/

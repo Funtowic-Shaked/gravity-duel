@@ -7,8 +7,9 @@ import type {ModeId} from "../src/shared/modes.ts";
 import {MODES} from "../src/shared/modes.ts";
 import WebSocket from "ws"
 
-const TEAM_COLORS = [0x4da6ff, 0xff4d6d];   // 2v2: blue team, red team
+const TEAM_COLORS = [0x4da6ff, 0xff4d6d];   // Teams: blue team, red team
 const SPAWN_DISTANCE = 160;                  // px from the planet's centre
+const START_DELAY = 30;                      // Teams: seconds the player count must stay the same before starting
 
 export class Room {
     
@@ -16,6 +17,7 @@ export class Room {
     static readonly TICK_RATE = 60;
     private tickCount = 0;
     private over = 0;
+    private countSince = 0;   // tick when the number of players last changed
     private freeColors: number[];
     private players = new Map<WebSocket, Player>();
     private bullets: Bullet[] = [];
@@ -32,11 +34,12 @@ export class Room {
     }
     addPlayer(socket: WebSocket) {
         const team = this.pickTeam();
-        // 2v2: one colour per team so you can tell friend from enemy, otherwise one colour per player
+        // Teams: one colour per team so you can tell friend from enemy, otherwise one colour per player
         const color = MODES[this.mode].teams ? TEAM_COLORS[team] : (this.freeColors.shift() ?? 0xffffff);
-        const spawn = this.spawnPoint(this.players.size);
+        const spawn = this.spawnPoint(this.players.size, MODES[this.mode].size);
         const player = makePlayer(crypto.randomUUID(), color, spawn.x, spawn.y, team);   // the SERVER creates the player and id
         this.players.set(socket, player);
+        this.countSince = this.tickCount;   // count changed -> the 30s start timer restarts
         socket.send(JSON.stringify({ tag: "welcome", id: player.id, color, stars: this.stars }));
         console.log("player connected", player.id);
     }
@@ -47,6 +50,7 @@ export class Room {
             if (!MODES[this.mode].teams && player.color !== 0xffffff) this.freeColors.push(player.color);
         }
         this.players.delete(socket);
+        this.countSince = this.tickCount;
     }
 
     broadcast(msg: NetMessage) {
@@ -58,8 +62,8 @@ export class Room {
 
     tick() {
         const seconds = 1 / Room.TICK_RATE;
-        if (this.phase === "waiting" && this.isFull()) {
-            this.phase = "playing";
+        if (this.phase === "waiting" && this.startsIn() === 0) {
+            this.startRound();
         }
         if (this.phase === "playing") {
             for (const player of this.players.values()) {
@@ -104,7 +108,7 @@ export class Room {
             this.over = 0;
             let slot = 0;
             for (const player of this.players.values()) {
-                const spawn = this.spawnPoint(slot++);
+                const spawn = this.spawnPoint(slot++, this.players.size);
                 player.ship = makeShip(spawn.x, spawn.y, player.id, player.color, player.ship.team);   // same team next round
                 player.lives = 3;
 
@@ -112,7 +116,7 @@ export class Room {
             this.bullets = [];
         }
         if (this.tickCount % 3 === 0) {                         // 20 snapshots/sec
-            const snapshot = JSON.stringify(makeSnapshot([...this.players.values()], this.bullets, this.phase));
+            const snapshot = JSON.stringify(makeSnapshot([...this.players.values()], this.bullets, this.phase, this.phase === "waiting" ? this.startsIn() : null));
             for (const socket of this.players.keys()) {
                 socket.send(snapshot);
             }
@@ -147,12 +151,43 @@ export class Room {
         return this.phase === "waiting" && this.mode === mode && !this.isFull();
     }
 
-    // 2v2: fill team 0 up to half the room, then team 1. Other modes: every player is a team of one
+    // seconds until the round can start: 0 = start now, null = can't start with this many players
+    private startsIn(): number | null {
+        const mode = MODES[this.mode];
+        if (this.isFull()) return 0;
+        if (!mode.teams || this.players.size < mode.min || this.players.size % 2 !== 0) return null;
+        const waited = (this.tickCount - this.countSince) / Room.TICK_RATE;
+        return Math.max(0, START_DELAY - waited);
+    }
+
+    private startRound() {
+        this.phase = "playing";
+        this.bullets = [];
+        const players = [...this.players.values()];
+        if (MODES[this.mode].teams) {
+            // people may have left while waiting, so split evenly now: keep blue players first, first half -> blue
+            players.sort((a, b) => a.ship.team - b.ship.team);
+            players.forEach((p, i) => {
+                const team = i < players.length / 2 ? 0 : 1;
+                p.color = TEAM_COLORS[team];
+                p.ship.team = team;
+                p.ship.color = p.color;
+            });
+        }
+        // spread everyone around the planet for the number of players actually here
+        players.forEach((p, i) => {
+            const spawn = this.spawnPoint(i, players.length);
+            p.ship = makeShip(spawn.x, spawn.y, p.id, p.color, p.ship.team);
+            p.lives = 3;
+        });
+    }
+
+    // Teams: join the smaller team. Other modes: every player is a team of one
     private pickTeam(): number {
         const used = [...this.players.values()].map(p => p.ship.team);
         if (MODES[this.mode].teams) {
-            const half = MODES[this.mode].size / 2;
-            return used.filter(t => t === 0).length < half ? 0 : 1;
+            const blue = used.filter(t => t === 0).length;
+            return blue <= used.length - blue ? 0 : 1;
         }
         let team = 0;
         while (used.includes(team)) team++;   // smallest free number
@@ -160,8 +195,8 @@ export class Room {
     }
 
     // spread the ships evenly around the planet by slot number, slot 0 on top
-    private spawnPoint(slot: number): { x: number; y: number } {
-        const a = (slot / MODES[this.mode].size) * Math.PI * 2 - Math.PI / 2;
+    private spawnPoint(slot: number, total: number): { x: number; y: number } {
+        const a = (slot / total) * Math.PI * 2 - Math.PI / 2;
         return { x: WORLD.width / 2 + Math.cos(a) * SPAWN_DISTANCE, y: WORLD.height / 2 + Math.sin(a) * SPAWN_DISTANCE };
     }
 }

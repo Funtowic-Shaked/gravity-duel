@@ -41,6 +41,7 @@ export interface SnapshotMessage{
   players: Player[];
   bullets: Bullet[];
   phase: Phase;
+  startsIn: number | null;   // seconds until the round starts, null = not enough players yet
 }
 export interface LoseMessage { 
   tag: "lose"; 
@@ -63,8 +64,8 @@ export function makePlayer(id: string, color: number, x: number, y: number, team
   };
 }
 
-export function makeSnapshot(players: Player[], bullets: Bullet[], phase: Phase): SnapshotMessage {
-  return { tag: "snapshot", players, bullets, phase};
+export function makeSnapshot(players: Player[], bullets: Bullet[], phase: Phase, startsIn: number | null): SnapshotMessage {
+  return { tag: "snapshot", players, bullets, phase, startsIn};
 }
 
 export function makeInputMessage(input: ShipInput): InputMessage{

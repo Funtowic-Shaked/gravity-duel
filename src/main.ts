@@ -79,7 +79,11 @@ class GameScene extends Phaser.Scene {
         this.resultText.setText("")
       }
       if (!this.leaving && this.net.latest.phase === "waiting") {
-        this.resultText.setText("Waiting for players ...");
+        const count = this.net.latest.players.length;
+        const startsIn = this.net.latest.startsIn;
+        this.resultText.setText(startsIn === null
+          ? `Waiting for players ... (${count})`
+          : `Starting in ${Math.ceil(startsIn)}s  (${count} players)`);
       }
     }
     if (this.net.result) drawResult(this.resultText, this.net.result, this.livesText);
