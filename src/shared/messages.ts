@@ -1,5 +1,5 @@
 import { type Ship, type Bullet, type ShipInput, makeShip, makeInput, type Star} from "./physics";
-
+import type { ModeId } from "./modes";
 /*
 isType
 ---------------------------------------------------------------
@@ -12,6 +12,11 @@ export const isSnapshotMsg = (x: NetMessage): x is SnapshotMessage => x.tag === 
 /*Interfaces
 ---------------------------------------------------------------
 */
+export interface JoinMessage {
+    tag: "join";
+    mode: ModeId 
+  }
+
 export interface Player {
   id: string;
   ship: Ship;
@@ -66,8 +71,12 @@ export function makeInputMessage(input: ShipInput): InputMessage{
   return {tag: "input", input: input};
 }
 
+export function makeJoinMessage(mode: ModeId){
+  return {tag: "join", mode: mode};
+}
+
 /*Types
 ---------------------------------------------------------------
 */
-export type NetMessage = SnapshotMessage| InputMessage | WelcomeMessage| WinMessage| LoseMessage;   // more message types will join later
+export type NetMessage = SnapshotMessage| InputMessage | WelcomeMessage| WinMessage| LoseMessage | JoinMessage;   // more message types will join later
 export type Phase = "waiting" | "playing" | "over";

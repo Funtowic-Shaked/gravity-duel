@@ -3,9 +3,12 @@ import { WORLD, updateShip, updateBullets, findHit, makeShip } from "../src/shar
 import { type Player, makePlayer, makeSnapshot } from "../src/shared/messages";
 import type { Phase, NetMessage } from "../src/shared/messages";
 import { clamp } from "./validate";
+import type {ModeId} from "../src/shared/modes.ts";
+import {MODES} from "../src/shared/modes.ts";
 import WebSocket from "ws"
 export class Room {
-
+    
+    readonly mode: ModeId;
     static readonly TICK_RATE = 60;
     private tickCount = 0;
     private over = 0;
@@ -16,10 +19,12 @@ export class Room {
     private planets: Planet[];
     private phase: Phase = "waiting";
 
-    constructor(stars: Star[], planets: Planet[], freeColors: number[]) {
+
+    constructor(stars: Star[], planets: Planet[], freeColors: number[], mode: ModeId) {
         this.freeColors = freeColors;
         this.stars = stars
         this.planets = planets;
+        this.mode = mode;
     }
     addPlayer(socket: WebSocket) {
         const color = this.freeColors.shift() ?? 0xffffff;
@@ -49,7 +54,7 @@ export class Room {
 
     tick() {
         const seconds = 1 / Room.TICK_RATE;
-        if (this.phase === "waiting" && this.players.size >= 2) {
+        if (this.phase === "waiting" && this.isFull()) {
             this.phase = "playing";
         }
         if (this.phase === "playing") {
@@ -115,10 +120,22 @@ export class Room {
                 // keep a pending fire until the tick uses it
                 const strafe = clamp(msg.input.strafe);
                 const turn = clamp(msg.input.turn);
-                player.input = { turn: turn, thrust: msg.input.thrust === true, strafe: strafe, fire: player.input.fire || msg.input.fire === true };
+                player.input = { turn: turn, thrust: msg.input.thrust === true, reverse: msg.input.reverse === true, strafe: strafe, fire: player.input.fire || msg.input.fire === true };
             }
         } catch {
             return;
         }
+    }
+
+    isEmpty(): boolean {
+        return this.players.size === 0;
+    }
+
+    isFull(): boolean {
+        return this.players.size >= MODES[this.mode].size;
+    }
+
+    canJoin(mode: ModeId): boolean{
+        return this.phase === "waiting" && this.mode === mode && !this.isFull();
     }
 }

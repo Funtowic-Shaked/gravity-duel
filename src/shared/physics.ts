@@ -4,12 +4,13 @@ export const SHIP_BACK = 10;
 export const TURN_SPEED = 3.5;
 export const THRUST = 200;
 export const SIDE_THRUST = 100;
-export const LAUNCH_BOOST = 10;
+export const REVERSE_THRUST = 120;   // the two small front thrusters
+export const LAUNCH_BOOST = 20;
 export const PLANET_RADIUS = 30;
 export const PLANET_MASS = 2000000;
 export const BULLET_SPEED = 300;
 export const BULLET_LIFE = 2.5;
-export const WORLD = { width: 960, height: 640 };
+export const WORLD = { width: 1600, height: 900 };
 
 
 export interface Body {
@@ -19,9 +20,10 @@ export interface Body {
   velY: number;
 }
 export interface ShipInput {
-  turn: number;    // -1 left, 0 none, 1 right
-  thrust: boolean;
-  strafe: number;  // -1 A, 0 none, 1 D
+  turn: number;    // -1 Z, 0 none, 1 X
+  thrust: boolean; // Up: main engine
+  reverse: boolean; // Down: front thrusters push the ship backwards
+  strafe: number;  // -1 Left, 0 none, 1 Right
   fire: boolean;
 }
 
@@ -92,7 +94,7 @@ export function makeShip(x: number, y: number, ownerId: string, color: number): 
 }
 
 export function makeInput(): ShipInput{
-  return{turn: 0, thrust: false, strafe: 0, fire: false};
+  return{turn: 0, thrust: false, reverse: false, strafe: 0, fire: false};
 }       
 
 // ---------- shared physics (works for ships AND bullets) ----------
@@ -116,6 +118,12 @@ export function applyInput(ship: Ship, bullets: Bullet[], input: ShipInput, grav
   if (input.thrust) {
     ship.velX += Math.cos(ship.angle) * power * seconds;
     ship.velY += Math.sin(ship.angle) * power * seconds;
+  }
+
+  // front thrusters: push opposite to where the nose points
+  if (input.reverse) {
+    ship.velX -= Math.cos(ship.angle) * REVERSE_THRUST * seconds;
+    ship.velY -= Math.sin(ship.angle) * REVERSE_THRUST * seconds;
   }
 
   // side thrusters

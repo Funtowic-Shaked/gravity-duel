@@ -19,13 +19,15 @@ export function randomStar():Star{
     const size = STARS_SIZE.sizeRange.start + Math.random() * (STARS_SIZE.sizeRange.end - STARS_SIZE.sizeRange.start);
     const alpha = STARS_SIZE.alphaRange.start + Math.random() * (STARS_SIZE.alphaRange.end - STARS_SIZE.alphaRange.start);
     const pos = makePosition(Math.random() * (WORLD.width - 0), Math.random() * (WORLD.height - 0));
+    if (Math.random() < 0.08) return makeStar(1.8 + Math.random() * 0.8, 1, pos);   // a few bright stars
     return makeStar(size, alpha, pos);
 }
 
 
 export function fillStars(): Star[]{
     const stars: Star[] = [];
-    for (let index = 0; index < 150; index++) {
+    const count = Math.round(WORLD.width * WORLD.height / 3000);   // about 480 for 1600x900
+    for (let index = 0; index < count; index++) {
         const star = randomStar();
         stars.push(star);
     }
