@@ -1,0 +1,34 @@
+import { WORLD } from "../shared/physics";
+import { MODES, type ModeId } from "../shared/modes";
+import Phaser from "phaser";
+export class MenuScene extends Phaser.Scene {
+  private static readonly LAYOUT = {
+    titleX: WORLD.width / 2,        // 800  – everything centred horizontally
+    titleY: WORLD.height * 0.22,    // ~200 – the game title
+    subtitleY: WORLD.height * 0.30,    // ~270 – "choose a mode"
+    firstButtonY: WORLD.height * 0.45, // ~405 – the first button
+    buttonGap: 80,                     // space between buttons (vertical)
+    controlsY: WORLD.height - 150,      // ~830 – controls hint at the bottom
+  } as const;
+
+  constructor() {
+    super("menu");
+  }
+
+  create() {
+    let i = 0;
+    this.add.text(MenuScene.LAYOUT.titleX, MenuScene.LAYOUT.titleY, "SpaceShips", { fontSize: "72px", color: "#ffffff", stroke: "#3b4cca", strokeThickness: 6}).setOrigin(0.5);
+    this.add.text(MenuScene.LAYOUT.titleX, MenuScene.LAYOUT.subtitleY, "choose a mode", { fontSize: "32px", color: "#ffffff" }).setOrigin(0.5);
+    this.add.text(MenuScene.LAYOUT.titleX + 30, MenuScene.LAYOUT.controlsY, "Z = rotate left\nX = rotate right\nUp engine Down brake\n← → side thrust\nSpace = fire ", { fontSize: "18px", color: "#ffffff" }).setOrigin(0.5);
+    for (const id of Object.keys(MODES) as ModeId[]) {
+      const button = this.add.text(MenuScene.LAYOUT.titleX, MenuScene.LAYOUT.firstButtonY + i * MenuScene.LAYOUT.buttonGap, MODES[id].label,
+         { fontSize: "32px", color: "#ffffff" }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+          button.on("pointerdown", () => this.scene.start("game", { mode: id }));
+          button.on("pointerover", () => button.setStyle({ color: "#ffd166" }));
+          button.on("pointerout",  () => button.setStyle({ color: "#ffffff" }));
+          i++;
+      }
+  }
+
+
+}

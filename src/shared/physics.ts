@@ -32,6 +32,7 @@ export interface Ship extends Body {
   angle: number;
   ownerId: string;
   color: number;
+  team: number;   // ships on the same team can't hit each other
 }
 
 export interface Range{
@@ -49,6 +50,7 @@ export interface Bullet extends Body {
   life: number;
   ownerId: string;
   color: number;
+  team: number;   // copied from the ship that fired it
 }
 
 
@@ -89,8 +91,8 @@ export function makeSize(sizeRange: Range, alphaRange: Range):Size{
 export function makeRange(start: number, end: number):Range{
     return {start: start, end: end};
 }
-export function makeShip(x: number, y: number, ownerId: string, color: number): Ship{
-  return{tag: "ship", angle: -Math.PI / 2, velY: 0, velX: 0, y: y, x: x, ownerId: ownerId, color: color};
+export function makeShip(x: number, y: number, ownerId: string, color: number, team: number): Ship{
+  return{tag: "ship", angle: -Math.PI / 2, velY: 0, velX: 0, y: y, x: x, ownerId: ownerId, color: color, team: team};
 }
 
 export function makeInput(): ShipInput{
@@ -215,7 +217,8 @@ export function fireBullet(ship: Ship, bullets: Bullet[]) {
     velY: ship.velY + Math.sin(ship.angle) * BULLET_SPEED,
     life: BULLET_LIFE,
     ownerId: ship.ownerId,
-    color: ship.color
+    color: ship.color,
+    team: ship.team
   };
   bullets.push(bullet);
 }
@@ -226,7 +229,7 @@ export function pointAt(body: Body, a: number, r: number) {
 }
 export function findHit(bullet: Bullet, players: Player[]): Player | undefined {
   return players.find(p =>
-  p.ship.ownerId !== bullet.ownerId &&
+  p.ship.team !== bullet.team &&   // no friendly fire (you are on your own team too)
   Math.hypot(p.ship.x - bullet.x, p.ship.y - bullet.y) < SHIP_BACK 
   && p.lives > 0
   );

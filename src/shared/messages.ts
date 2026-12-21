@@ -53,11 +53,11 @@ export interface WinMessage  {
 /*Makers
 ---------------------------------------------------------------
 */
-export function makePlayer(id: string, color: number, x: number, y: number): Player {
+export function makePlayer(id: string, color: number, x: number, y: number, team: number): Player {
   return {
     id,
     color,
-    ship: makeShip(x, y, id, color),
+    ship: makeShip(x, y, id, color, team),
     input: makeInput(),
     lives: 3
   };
