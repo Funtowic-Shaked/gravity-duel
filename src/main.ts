@@ -78,7 +78,7 @@ class GameScene extends Phaser.Scene {
       if (this.net.latest.phase === "playing") {
         this.resultText.setText("")
       }
-      if (this.net.latest.phase === "waiting") {
+      if (!this.leaving && this.net.latest.phase === "waiting") {
         this.resultText.setText("Waiting for players ...");
       }
     }
