@@ -16,7 +16,6 @@ export class Room {
     readonly mode: ModeId;
     static readonly TICK_RATE = 60;
     private tickCount = 0;
-    private over = 0;
     private countSince = 0;   // tick when the number of players last changed
     private freeColors: number[];
     private players = new Map<WebSocket, Player>();
@@ -99,21 +98,8 @@ export class Room {
                         socket.send(JSON.stringify({ tag: "win" }));   // dead teammates win too
                     }
                 }
-                this.phase = "over";
-                this.over = this.tickCount;
+                this.phase = "over";   // the room is finished: it never restarts, players go back to the menu and it empties out
             }
-        }
-        if (this.phase === "over" && this.tickCount - this.over >= 3 * Room.TICK_RATE) {
-            this.phase = "waiting";
-            this.over = 0;
-            let slot = 0;
-            for (const player of this.players.values()) {
-                const spawn = this.spawnPoint(slot++, this.players.size);
-                player.ship = makeShip(spawn.x, spawn.y, player.id, player.color, player.ship.team);   // same team next round
-                player.lives = 3;
-
-            }
-            this.bullets = [];
         }
         if (this.tickCount % 3 === 0) {                         // 20 snapshots/sec
             const snapshot = JSON.stringify(makeSnapshot([...this.players.values()], this.bullets, this.phase, this.phase === "waiting" ? this.startsIn() : null));
