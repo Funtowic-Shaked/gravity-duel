@@ -1,6 +1,7 @@
-import type { Asteroid, Bullet, Planet, Star } from "../src/shared/physics";
+import type { Asteroid, Bullet, Nebula, Planet, Star } from "../src/shared/physics";
 import { WORLD, updateShip, updateBullets, findHit, makeShip, updateAsteroids, contactWithPlanet, gravityToPlanet, outsideWorld, ASTEROID_MARGIN, SHIP_BACK } from "../src/shared/physics";
 import { randomAsteroid, ASTEROIDS } from "./asteroids";
+import type { GameMap } from "./mapList";
 import { type Player, makePlayer, makeSnapshot } from "../src/shared/messages";
 import type { Phase, NetMessage } from "../src/shared/messages";
 import { clamp } from "./validate";
@@ -10,14 +11,18 @@ import WebSocket from "ws"
 
 const TEAM_COLORS = [0x4da6ff, 0xff4d6d];   // Teams: blue team, red team
 const START_DELAY = 30;                      // FFA/Teams: seconds the player count must stay the same before starting
+const SKIP_DELAY = 5;                        // seconds until the start once every player pressed skip
 const SPAWN_CLEARANCE = 70;                  // px between a spawn point and a planet's surface
 
 export class Room {
     
     readonly mode: ModeId;
+    readonly dev: boolean;   // developer mode: private room, starts with one player
     static readonly TICK_RATE = 60;
     private tickCount = 0;
     private countSince = 0;   // tick when the number of players last changed
+    private skips = new Set<string>();         // ids of the players who pressed skip
+    private skippedAt: number | null = null;   // tick when the last player pressed skip, null = not everyone has
     private freeColors: number[];
     private players = new Map<WebSocket, Player>();
     private bullets: Bullet[] = [];
@@ -25,14 +30,17 @@ export class Room {
     private nextAsteroid = 2 * Room.TICK_RATE;   // tick when the next asteroid flies in
     private stars: Star[];
     private planets: Planet[];
+    private nebulas: Nebula[];
     private phase: Phase = "waiting";
 
 
-    constructor(stars: Star[], planets: Planet[], freeColors: number[], mode: ModeId) {
+    constructor(stars: Star[], map: GameMap, freeColors: number[], mode: ModeId, dev = false) {
         this.freeColors = freeColors;
         this.stars = stars
-        this.planets = planets;
+        this.planets = map.planets;
+        this.nebulas = map.nebulas;
         this.mode = mode;
+        this.dev = dev;
     }
     addPlayer(socket: WebSocket) {
         const team = this.pickTeam();
@@ -42,17 +50,26 @@ export class Room {
         const player = makePlayer(crypto.randomUUID(), color, spawn.x, spawn.y, team);   // the SERVER creates the player and id
         this.players.set(socket, player);
         this.countSince = this.tickCount;   // count changed -> the 30s start timer restarts
-        socket.send(JSON.stringify({ tag: "welcome", id: player.id, color, stars: this.stars, planets: this.planets }));
+        this.updateSkip();                  // the new player hasn't pressed skip yet
+        socket.send(JSON.stringify({ tag: "welcome", id: player.id, color, stars: this.stars, planets: this.planets, nebulas: this.nebulas }));
         console.log("player connected", player.id);
     }
     removePlayer(socket: WebSocket) {
         const player = this.players.get(socket);
         if (player !== undefined) {
             console.log("player left", player.id);                    // gone from the next snapshot automatically
+            this.skips.delete(player.id);
             if (!MODES[this.mode].teams && player.color !== 0xffffff) this.freeColors.push(player.color);
         }
         this.players.delete(socket);
         this.countSince = this.tickCount;
+        this.updateSkip();                  // maybe everyone who is left already pressed skip
+    }
+
+    // call after a join, a leave or a new skip: if every player pressed skip, the 5s countdown starts now
+    private updateSkip() {
+        const everyone = [...this.players.values()].every(p => this.skips.has(p.id));
+        this.skippedAt = everyone ? this.tickCount : null;
     }
 
     broadcast(msg: NetMessage) {
@@ -94,9 +111,10 @@ export class Room {
                     socket.send(JSON.stringify({ tag: "lose" }));
                 }
             }
-            // one team left (or none, if the last ships died together) -> round over
+            // one team left (or none, if the last ships died together) -> round over.
+            // developer mode has only one team from the start, so there the round ends when nobody is left
             const aliveTeams = new Set(players_.filter(p => p.lives > 0).map(p => p.ship.team));
-            if (aliveTeams.size <= 1) {
+            if (aliveTeams.size <= (this.dev ? 0 : 1)) {
                 const winner = [...aliveTeams][0];   // undefined when nobody survived
                 for (const [socket, p] of this.players) {
                     if (p.ship.team === winner) {
@@ -107,7 +125,7 @@ export class Room {
             }
         }
         if (this.tickCount % 3 === 0) {                         // 20 snapshots/sec
-            const snapshot = JSON.stringify(makeSnapshot([...this.players.values()], this.bullets, this.asteroids, this.phase, this.phase === "waiting" ? this.startsIn() : null));
+            const snapshot = JSON.stringify(makeSnapshot([...this.players.values()], this.bullets, this.asteroids, this.phase, this.phase === "waiting" ? this.startsIn() : null, [...this.skips]));
             for (const socket of this.players.keys()) {
                 socket.send(snapshot);
             }
@@ -167,6 +185,11 @@ export class Room {
                 const turn = clamp(msg.input.turn);
                 player.input = { turn: turn, thrust: msg.input.thrust === true, reverse: msg.input.reverse === true, strafe: strafe, fire: player.input.fire || msg.input.fire === true };
             }
+            // skip counts once per player, and only while a countdown is running (enough players are here)
+            if (msg.tag === "skip" && this.phase === "waiting" && this.startsIn() !== null && !this.skips.has(player.id)) {
+                this.skips.add(player.id);
+                this.updateSkip();
+            }
         } catch {
             return;
         }
@@ -181,17 +204,20 @@ export class Room {
     }
 
     canJoin(mode: ModeId): boolean{
-        return this.phase === "waiting" && this.mode === mode && !this.isFull();
+        return !this.dev && this.phase === "waiting" && this.mode === mode && !this.isFull();
     }
 
     // seconds until the round can start: 0 = start now, null = can't start with this many players
     private startsIn(): number | null {
         const mode = MODES[this.mode];
-        if (this.isFull()) return 0;
+        if (this.dev || this.isFull()) return 0;   // developer mode never waits for more players
         if (this.players.size < mode.min) return null;
         if (mode.teams && this.players.size % 2 !== 0) return null;   // Teams needs an even count
         const waited = (this.tickCount - this.countSince) / Room.TICK_RATE;
-        return Math.max(0, START_DELAY - waited);
+        const countdown = START_DELAY - waited;
+        if (this.skippedAt === null) return Math.max(0, countdown);
+        const skipCountdown = SKIP_DELAY - (this.tickCount - this.skippedAt) / Room.TICK_RATE;
+        return Math.max(0, Math.min(countdown, skipCountdown));   // skipping never makes the wait longer
     }
 
     private startRound() {

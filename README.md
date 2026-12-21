@@ -14,7 +14,9 @@ An online multiplayer space shooter that runs in the browser. Ships fly around a
 | FFA   | 3 to 8  | Free for all, last ship flying wins. Starts right away with 8 players, or after the same number of players (3 or more) has waited 30 seconds |
 | Teams | 4 to 8 (even) | Blue team vs red team, no friendly fire, the last team with a ship left wins. Starts right away with 8 players, or after the same even number of players (4 or more) has waited 30 seconds |
 
-Pick a mode in the menu and you are matched into an open room for that mode. The round starts when the room is full (or, in FFA and Teams, after the 30 second countdown). When it ends you see the result and go back to the menu.
+Pick a mode in the menu and you are matched into an open room for that mode. The round starts when the room is full (or, in FFA and Teams, after the 30 second countdown). During that countdown every player can press **Skip**, and once all of them have, the round starts in 5 seconds. When it ends you see the result and go back to the menu.
+
+**Developer mode:** type `shaked` in the menu (no text box, just type), then pick any mode to play alone in a private room. It starts at once and runs until you lose your last life or press Esc. Type the name again to turn it off.
 
 ## Controls
 
@@ -38,7 +40,7 @@ The interesting part is the networking, not the drawing.
 - **Shared code.** `src/shared/` is imported by both the browser and the server: physics, message types and game modes. The server never trusts the client's numbers; input is validated and clamped (`server/validate.ts`).
 - **Rooms and matchmaking.** Each match is a `Room` object with its own players, bullets and phase (`waiting → playing → over`). One server loop ticks every room, rooms are created on demand when someone joins a mode, and empty rooms are removed.
 - **Gravity.** Ships and bullets are pulled by every planet with an inverse-square force, bigger planets pull harder, and ships have a top speed. Bullets that hit a planet or leave the world are removed.
-- **Random maps.** Every room gets its own map: 1 to 3 planets of different sizes at random spots (`MAP_CONFIG` in `server/maps.ts`), sent once in the `welcome` message. Spawn points slide around planets so nobody starts inside one.
+- **Maps.** Every room picks a random map from the 15 in `server/mapList.ts`: 1 to 4 planets plus the nebula clouds behind them, sent once in the `welcome` message. The 15 were chosen from thousands of random maps by letting bots play on them. Spawn points slide around planets so nobody starts inside one.
 
 ```
 browser (Phaser)                         server (Node + ws)
@@ -76,7 +78,8 @@ The client connects to `VITE_SERVER_URL` if it is set, otherwise to `ws://localh
 server/
   index.ts       WebSocket server, matchmaking, the global tick loop
   room.ts        one match: players, bullets, phases, start countdown, hits, win/lose, teams
-  maps.ts        map config, random planets and the random star field
+  mapList.ts     the 15 maps (planets and nebulas), picks a random one for each room
+  maps.ts        planet and star makers, the random star field
   validate.ts    input clamping
 src/
   main.ts        Phaser game scene: prediction, drawing, back to menu

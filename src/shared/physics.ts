@@ -82,6 +82,14 @@ export interface Planet {
   mass: number;
 }
 
+// a glowing gas cloud in the background (only for looks, it has no gravity)
+export interface Nebula {
+  x: number;
+  y: number;
+  size: number;    // 1 = a normal cloud, about 500 px wide
+  color: number;
+}
+
 export interface Gravity {
   dist: number;
   directionX: number;

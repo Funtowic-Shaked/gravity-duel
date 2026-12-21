@@ -1,5 +1,6 @@
 import { WebSocketServer} from "ws";
-import { fillStars, randomPlanets } from "./maps.ts";
+import { randomMap } from "./mapList.ts";
+import { fillStars } from "./maps.ts";
 import { Room } from "./room.ts";
 import type { NetMessage } from "../src/shared/messages.ts";
 const PALETTE = [0x35bb94, 0xff8a3d, 0xff4d6d, 0xffd166, 0x7f8cff, 0xc77dff, 0x4dd2ff, 0xb8f25c];   // 8 = biggest room
@@ -31,9 +32,11 @@ wss.on("connection", (socket) => {
         if (msg.tag !== "join") return;
 
         // 4. find an open room for this mode, or open a new one
-        room = rooms.find(r => r.canJoin(msg.mode));
+        // developer mode always gets its own new room, so testing never mixes with real players
+        const dev = msg.dev === true;
+        room = dev ? undefined : rooms.find(r => r.canJoin(msg.mode));
         if (room === undefined) {
-            room = new Room(fillStars(), randomPlanets(), [...PALETTE], msg.mode);   // every room gets its own random map
+            room = new Room(fillStars(), randomMap(), [...PALETTE], msg.mode, dev);   // every room gets a random map from the list in mapList.ts
             rooms.push(room);
         }
         room.addPlayer(socket);

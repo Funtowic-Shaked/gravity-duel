@@ -1,27 +1,22 @@
 import Phaser from "phaser";
 import { pointAt, SHIP_BACK, SHIP_NOSE } from "../shared/physics";
-import type { Asteroid, Planet, Ship, ShipInput, Star } from "../shared/physics";
+import type { Asteroid, Nebula, Planet, Ship, ShipInput, Star } from "../shared/physics";
 import type {SnapshotMessage } from "../shared/messages";
 
-// blues/purples mixed with reds (crimson, magenta, red-orange) so the sky isn't all one tone
-const NEBULA_COLORS = [0x5b3cc4, 0xc2185b, 0x1e4fd8, 0xd84315, 0x8a2be2, 0x9c1c3a, 0x0f6f8f];
+const PUFFS = 15;   // circles in one nebula cloud
 
 // Drawn ONCE on its own Graphics (never cleared): nebula clouds, then stars.
-// The nebula is built from the star positions, so every player in the room
-// (who all got the same stars from the server) sees the same sky.
-export function drawBackGround(gfx: Phaser.GameObjects.Graphics, stars: Star[]){
-    // nebula: a few clouds, each made of overlapping faint circles
-    const PER_CLOUD = 16;
-    const clouds = Math.min(7, Math.floor(stars.length / PER_CLOUD));   // one cloud per colour
-    for (let c = 0; c < clouds; c++) {
-        const center = stars[c * PER_CLOUD].pos;
-        const color = NEBULA_COLORS[c % NEBULA_COLORS.length];
-        for (let k = 1; k < PER_CLOUD; k++) {
-            const s = stars[c * PER_CLOUD + k];
-            const dx = (s.pos.x % 300) - 150;
-            const dy = (s.pos.y % 300) - 150;
-            gfx.fillStyle(color, 0.022);
-            gfx.fillCircle(center.x + dx, center.y + dy, 70 + s.size * 90);
+// The server sends both, so every player in the room sees the same sky.
+export function drawBackGround(gfx: Phaser.GameObjects.Graphics, stars: Star[], nebulas: Nebula[]){
+    // each cloud is many faint circles on top of each other, so the middle glows and the edges fade.
+    // the "random" offsets come from the cloud's position, so a map looks the same every time
+    for (const n of nebulas) {
+        const rand = (k: number) => fract(Math.sin(k * 12.9898 + n.x + n.y * 0.37) * 43758.5453);   // 0..1
+        gfx.fillStyle(n.color, 0.022);
+        for (let k = 0; k < PUFFS; k++) {
+            const dx = (rand(k * 3) - 0.5) * 300 * n.size;
+            const dy = (rand(k * 3 + 1) - 0.5) * 300 * n.size;
+            gfx.fillCircle(n.x + dx, n.y + dy, (115 + rand(k * 3 + 2) * 90) * n.size);
         }
     }
     // stars (bright ones get a soft halo)

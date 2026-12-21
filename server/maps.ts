@@ -16,31 +16,6 @@ export function makePlanet(posX: number, posY: number, radius: number): Planet {
     return {posX: posX, posY: posY, radius: radius, mass: mass};
 }
 
-// ---------- maps ----------
-// every room gets its own random map built from this config
-export const MAP_CONFIG = {
-    minPlanets: 1,
-    maxPlanets: 3,
-    radius: makeRange(24, 42),   // planet sizes, px
-    edgeMargin: 140,             // keep planets away from the screen edges
-    minGap: 300,                 // smallest distance between two planet centres
-};
-
-export function randomPlanets(): Planet[] {
-    const c = MAP_CONFIG;
-    const count = c.minPlanets + Math.floor(Math.random() * (c.maxPlanets - c.minPlanets + 1));
-    const planets: Planet[] = [];
-    // try random spots, skip the ones too close to a planet we already placed
-    for (let tries = 0; planets.length < count && tries < 200; tries++) {
-        const x = c.edgeMargin + Math.random() * (WORLD.width - 2 * c.edgeMargin);
-        const y = c.edgeMargin + Math.random() * (WORLD.height - 2 * c.edgeMargin);
-        if (planets.some(p => Math.hypot(p.posX - x, p.posY - y) < c.minGap)) continue;
-        const radius = c.radius.start + Math.random() * (c.radius.end - c.radius.start);
-        planets.push(makePlanet(x, y, radius));
-    }
-    return planets;
-}
-
 export function randomStar():Star{    
     const size = STARS_SIZE.sizeRange.start + Math.random() * (STARS_SIZE.sizeRange.end - STARS_SIZE.sizeRange.start);
     const alpha = STARS_SIZE.alphaRange.start + Math.random() * (STARS_SIZE.alphaRange.end - STARS_SIZE.alphaRange.start);

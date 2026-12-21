@@ -20,13 +20,16 @@ class GameScene extends Phaser.Scene {
   private bgDrawn = false;
   private resultText!: Phaser.GameObjects.Text;
   private livesText!: Phaser.GameObjects.Text;
+  private skipButton!: Phaser.GameObjects.Text;   // lobby only: start early when everyone presses it
   private mode!: ModeId;
+  private dev = false;   // developer mode: alone in a private room
   private effects = new Effects();   // explosion particles
   private leaving = false;   // true once the game ended and we're heading back to the menu
 
   constructor() { super("game"); }
-  init(data: { mode: ModeId }){
+  init(data: { mode: ModeId; dev?: boolean }){
      this.mode= data.mode
+     this.dev = data.dev === true;
      // the scene object is reused for the next game, so reset its flags
      this.leaving = false;
      this.effects = new Effects();
@@ -38,8 +41,18 @@ class GameScene extends Phaser.Scene {
     this.gfx = this.add.graphics();
     this.resultText = this.add.text(WORLD.width / 2, 40, "", { fontSize: "32px", color: "#ffffff" }).setOrigin(0.5);
     this.livesText = this.add.text(WORLD.width / 8, WORLD.height - 40, "", { fontSize: "18px", color: "#ffffff" }).setOrigin(0.5);
+    this.skipButton = this.add.text(WORLD.width / 2, 95, "", { fontSize: "24px", color: "#ffffff", backgroundColor: "#3b4cca", padding: { x: 16, y: 8 } })
+      .setOrigin(0.5).setVisible(false).setInteractive({ useHandCursor: true });
+    this.skipButton.on("pointerdown", () => this.net.sendSkip());
     this.keyboard = new Keyboard(this);
-    this.net = new Connection(import.meta.env.VITE_SERVER_URL ?? "ws://localhost:3000", this.mode);
+    this.net = new Connection(import.meta.env.VITE_SERVER_URL ?? "ws://localhost:3000", this.mode, this.dev);
+    if (this.dev) {
+      // alone there is no winner, so Esc is the way out
+      this.add.text(20, 20, "DEVELOPER MODE  (Esc = menu)", { fontSize: "18px", color: "#ffd166" });
+      this.input.keyboard!.on("keydown-ESC", () => {
+        if (!this.leaving) this.scene.start("menu");   // after a loss the 3 second timer already does this
+      });
+    }
     // when this scene closes (back to the menu), close the connection so the server removes us from the room
     this.events.once("shutdown", () => this.net.close());
   }
@@ -75,13 +88,26 @@ class GameScene extends Phaser.Scene {
     this.draw();
   }
 
+  // shown while the lobby countdown runs, until every player pressed it
+  private drawSkipButton() {
+    const world = this.net.latest;
+    const show = world !== null && world.phase === "waiting" && world.startsIn !== null && world.skips.length < world.players.length;
+    this.skipButton.setVisible(show);
+    if (!show) return;
+    const pressed = world.skips.includes(this.net.myId);
+    const votes = `${world.skips.length}/${world.players.length}`;
+    this.skipButton.setText(pressed ? `Waiting for the others (${votes})` : `Skip (${votes})`);
+    this.skipButton.setAlpha(pressed ? 0.5 : 1);
+  }
+
   draw() {
     // the stars arrive once, in the welcome, so draw the background the first time they are here
     if (!this.bgDrawn && this.net.stars.length > 0) {
-      drawBackGround(this.bgGfx, this.net.stars);
+      drawBackGround(this.bgGfx, this.net.stars, this.net.nebulas);
       this.bgDrawn = true;
     }
     this.gfx.clear();
+    this.drawSkipButton();
     if (this.net.latest) {
       drawWorld(this.gfx, this.net.latest, this.net.planets);
       this.effects.draw(this.gfx);
