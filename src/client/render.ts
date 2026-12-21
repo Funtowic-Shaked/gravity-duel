@@ -3,7 +3,8 @@ import { pointAt, SHIP_BACK, SHIP_NOSE } from "../shared/physics";
 import type { Planet, Ship, ShipInput, Star } from "../shared/physics";
 import type {SnapshotMessage } from "../shared/messages";
 
-const NEBULA_COLORS = [0x5b3cc4, 0x1e4fd8, 0x8a2be2, 0x0f6f8f];
+// blues/purples mixed with reds (crimson, magenta, red-orange) so the sky isn't all one tone
+const NEBULA_COLORS = [0x5b3cc4, 0xc2185b, 0x1e4fd8, 0xd84315, 0x8a2be2, 0x9c1c3a, 0x0f6f8f];
 
 // Drawn ONCE on its own Graphics (never cleared): nebula clouds, then stars.
 // The nebula is built from the star positions, so every player in the room
@@ -11,7 +12,7 @@ const NEBULA_COLORS = [0x5b3cc4, 0x1e4fd8, 0x8a2be2, 0x0f6f8f];
 export function drawBackGround(gfx: Phaser.GameObjects.Graphics, stars: Star[]){
     // nebula: a few clouds, each made of overlapping faint circles
     const PER_CLOUD = 16;
-    const clouds = Math.min(5, Math.floor(stars.length / PER_CLOUD));
+    const clouds = Math.min(7, Math.floor(stars.length / PER_CLOUD));   // one cloud per colour
     for (let c = 0; c < clouds; c++) {
         const center = stars[c * PER_CLOUD].pos;
         const color = NEBULA_COLORS[c % NEBULA_COLORS.length];
