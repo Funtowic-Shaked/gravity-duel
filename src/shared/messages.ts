@@ -23,7 +23,6 @@ export interface Player {
   color: number;
   input: ShipInput;
   lives: number;
-  team: number;
 }
 export interface WelcomeMessage {
   tag: "welcome";
@@ -58,10 +57,9 @@ export function makePlayer(id: string, color: number, x: number, y: number, team
   return {
     id,
     color,
-    ship: makeShip(x, y, id, color),
+    ship: makeShip(x, y, id, color, team),
     input: makeInput(),
-    lives: 3,
-    team: team
+    lives: 3
   };
 }
 
