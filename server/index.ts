@@ -1,12 +1,10 @@
 import { WebSocketServer} from "ws";
-import { WORLD, PLANET_RADIUS } from "../src/shared/physics";
-import {makePlanet, fillStars} from "./maps.ts"; 
+import { fillStars, randomPlanets } from "./maps.ts";
 import { Room } from "./room.ts";
 import type { NetMessage } from "../src/shared/messages.ts";
-const PALETTE = [0x35bb94, 0xff8a3d, 0xff4d6d, 0xffd166, 0x7f8cff, 0xc77dff];
+const PALETTE = [0x35bb94, 0xff8a3d, 0xff4d6d, 0xffd166, 0x7f8cff, 0xc77dff, 0x4dd2ff, 0xb8f25c];   // 8 = biggest room
 const PORT = Number(process.env.PORT ?? 3000);
 const wss = new WebSocketServer({ port: PORT });
-const planets = [makePlanet(WORLD.width / 2, WORLD.height / 2, PLANET_RADIUS)];
 
 // rooms are opened on demand when someone joins a mode, and removed when they empty out
 let rooms: Room[] = [];
@@ -35,7 +33,7 @@ wss.on("connection", (socket) => {
         // 4. find an open room for this mode, or open a new one
         room = rooms.find(r => r.canJoin(msg.mode));
         if (room === undefined) {
-            room = new Room(fillStars(), planets, [...PALETTE], msg.mode);
+            room = new Room(fillStars(), randomPlanets(), [...PALETTE], msg.mode);   // every room gets its own random map
             rooms.push(room);
         }
         room.addPlayer(socket);

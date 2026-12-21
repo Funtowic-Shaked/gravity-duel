@@ -8,8 +8,8 @@ import {MODES} from "../src/shared/modes.ts";
 import WebSocket from "ws"
 
 const TEAM_COLORS = [0x4da6ff, 0xff4d6d];   // Teams: blue team, red team
-const SPAWN_DISTANCE = 160;                  // px from the planet's centre
-const START_DELAY = 30;                      // Teams: seconds the player count must stay the same before starting
+const START_DELAY = 30;                      // FFA/Teams: seconds the player count must stay the same before starting
+const SPAWN_CLEARANCE = 70;                  // px between a spawn point and a planet's surface
 
 export class Room {
     
@@ -39,7 +39,7 @@ export class Room {
         const player = makePlayer(crypto.randomUUID(), color, spawn.x, spawn.y, team);   // the SERVER creates the player and id
         this.players.set(socket, player);
         this.countSince = this.tickCount;   // count changed -> the 30s start timer restarts
-        socket.send(JSON.stringify({ tag: "welcome", id: player.id, color, stars: this.stars }));
+        socket.send(JSON.stringify({ tag: "welcome", id: player.id, color, stars: this.stars, planets: this.planets }));
         console.log("player connected", player.id);
     }
     removePlayer(socket: WebSocket) {
@@ -141,7 +141,8 @@ export class Room {
     private startsIn(): number | null {
         const mode = MODES[this.mode];
         if (this.isFull()) return 0;
-        if (!mode.teams || this.players.size < mode.min || this.players.size % 2 !== 0) return null;
+        if (this.players.size < mode.min) return null;
+        if (mode.teams && this.players.size % 2 !== 0) return null;   // Teams needs an even count
         const waited = (this.tickCount - this.countSince) / Room.TICK_RATE;
         return Math.max(0, START_DELAY - waited);
     }
@@ -181,8 +182,17 @@ export class Room {
     }
 
     // spread the ships evenly around the planet by slot number, slot 0 on top
+    // spread the ships evenly on a big oval around the middle of the screen, slot 0 on top.
+    // planets are random now, so if a spot is too close to one, slide along the oval until it's clear
     private spawnPoint(slot: number, total: number): { x: number; y: number } {
-        const a = (slot / total) * Math.PI * 2 - Math.PI / 2;
-        return { x: WORLD.width / 2 + Math.cos(a) * SPAWN_DISTANCE, y: WORLD.height / 2 + Math.sin(a) * SPAWN_DISTANCE };
+        let a = (slot / total) * Math.PI * 2 - Math.PI / 2;
+        for (let step = 0; step < 40; step++) {
+            const x = WORLD.width / 2 + Math.cos(a) * WORLD.width * 0.35;
+            const y = WORLD.height / 2 + Math.sin(a) * WORLD.height * 0.35;
+            const clear = this.planets.every(p => Math.hypot(p.posX - x, p.posY - y) > p.radius + SPAWN_CLEARANCE);
+            if (clear) return { x, y };
+            a += 0.15;
+        }
+        return { x: WORLD.width / 2, y: 40 };   // fallback: top of the screen
     }
 }

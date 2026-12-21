@@ -1,6 +1,6 @@
 import Phaser from "phaser";
-import { pointAt, SHIP_BACK, SHIP_NOSE, PLANET_RADIUS, WORLD} from "../shared/physics";
-import type { Ship, ShipInput, Star } from "../shared/physics";
+import { pointAt, SHIP_BACK, SHIP_NOSE } from "../shared/physics";
+import type { Planet, Ship, ShipInput, Star } from "../shared/physics";
 import type {SnapshotMessage } from "../shared/messages";
 
 const NEBULA_COLORS = [0x5b3cc4, 0x1e4fd8, 0x8a2be2, 0x0f6f8f];
@@ -34,8 +34,10 @@ export function drawBackGround(gfx: Phaser.GameObjects.Graphics, stars: Star[]){
     }
 }
 
-export function drawWorld(gfx: Phaser.GameObjects.Graphics, snapshot: SnapshotMessage) {
-    drawPlanet(gfx, WORLD.width / 2, WORLD.height / 2, PLANET_RADIUS);
+export function drawWorld(gfx: Phaser.GameObjects.Graphics, snapshot: SnapshotMessage, planets: Planet[]) {
+    for (const planet of planets) {
+        drawPlanet(gfx, planet.posX, planet.posY, planet.radius);
+    }
 
     // bullets (under the ships)
     for (const bullet of snapshot.bullets) {

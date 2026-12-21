@@ -11,10 +11,10 @@ An online multiplayer space shooter that runs in the browser. Ships fly around a
 | Mode  | Players | Rules |
 |-------|---------|-------|
 | 1v1   | 2       | Last ship flying wins |
-| 3 FFA | 3       | Free for all, last ship flying wins |
+| FFA   | 3 to 8  | Free for all, last ship flying wins. Starts right away with 8 players, or after the same number of players (3 or more) has waited 30 seconds |
 | Teams | 4 to 8 (even) | Blue team vs red team, no friendly fire, the last team with a ship left wins. Starts right away with 8 players, or after the same even number of players (4 or more) has waited 30 seconds |
 
-Pick a mode in the menu and you are matched into an open room for that mode. The round starts when the room is full (or, in Teams, after the 30 second countdown). When it ends you see the result and go back to the menu.
+Pick a mode in the menu and you are matched into an open room for that mode. The round starts when the room is full (or, in FFA and Teams, after the 30 second countdown). When it ends you see the result and go back to the menu.
 
 ## Controls
 
@@ -37,7 +37,8 @@ The interesting part is the networking, not the drawing.
 - **Client prediction.** Between snapshots, the client runs the **same physics code** (`src/shared/physics.ts`) so the movement stays smooth at the screen's frame rate. The next snapshot corrects any drift.
 - **Shared code.** `src/shared/` is imported by both the browser and the server: physics, message types and game modes. The server never trusts the client's numbers; input is validated and clamped (`server/validate.ts`).
 - **Rooms and matchmaking.** Each match is a `Room` object with its own players, bullets and phase (`waiting → playing → over`). One server loop ticks every room, rooms are created on demand when someone joins a mode, and empty rooms are removed.
-- **Gravity.** Ships and bullets are pulled toward the nearest planet with an inverse-square force. Bullets that hit a planet or leave the world are removed.
+- **Gravity.** Ships and bullets are pulled by every planet with an inverse-square force, bigger planets pull harder, and ships have a top speed. Bullets that hit a planet or leave the world are removed.
+- **Random maps.** Every room gets its own map: 1 to 3 planets of different sizes at random spots (`MAP_CONFIG` in `server/maps.ts`), sent once in the `welcome` message. Spawn points slide around planets so nobody starts inside one.
 
 ```
 browser (Phaser)                         server (Node + ws)
@@ -75,7 +76,7 @@ The client connects to `VITE_SERVER_URL` if it is set, otherwise to `ws://localh
 server/
   index.ts       WebSocket server, matchmaking, the global tick loop
   room.ts        one match: players, bullets, phases, start countdown, hits, win/lose, teams
-  maps.ts        planets and the random star field
+  maps.ts        map config, random planets and the random star field
   validate.ts    input clamping
 src/
   main.ts        Phaser game scene: prediction, drawing, back to menu
@@ -92,6 +93,5 @@ src/
 
 ## Ideas for later
 
-- Maps with several planets of different sizes
 - Scoreboard and kill feed
 - Unit tests for the physics and CI

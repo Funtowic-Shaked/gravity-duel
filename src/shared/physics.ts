@@ -6,8 +6,9 @@ export const THRUST = 200;
 export const SIDE_THRUST = 100;
 export const REVERSE_THRUST = 120;   // the two small front thrusters
 export const LAUNCH_BOOST = 20;
-export const PLANET_RADIUS = 30;
-export const PLANET_MASS = 2000000;
+export const PLANET_RADIUS = 30;      // a "normal" planet; maps pick sizes around it
+export const PLANET_MASS = 3000000;   // mass of a PLANET_RADIUS planet (bigger planets are heavier)
+export const MAX_SPEED = 350;         // speed limiter for ships, px/s
 export const BULLET_SPEED = 300;
 export const BULLET_LIFE = 2.5;
 export const WORLD = { width: 1600, height: 900 };
@@ -69,6 +70,7 @@ export interface Planet {
   posX: number;
   posY: number;
   radius: number;
+  mass: number;
 }
 
 export interface Gravity {
@@ -76,6 +78,7 @@ export interface Gravity {
   directionX: number;
   directionY: number;
   strength: number;
+  radius: number;   // radius of the planet this gravity comes from
 }
 
 export type Entity = Ship | Bullet;
@@ -108,14 +111,15 @@ export function gravityToPlanet(body: Body, planet: Planet): Gravity {
     dist,
     directionX: dx / dist,
     directionY: dy / dist,
-    strength: PLANET_MASS / (dist * dist),
+    strength: planet.mass / (dist * dist),
+    radius: planet.radius,
   };
 }
 
 export function applyInput(ship: Ship, bullets: Bullet[], input: ShipInput, gravity: Gravity, seconds: number) {
   ship.angle += input.turn * TURN_SPEED * seconds;
   // main thrust (stronger while standing on the planet)
-  const onSurface = gravity.dist < PLANET_RADIUS + SHIP_BACK + 1;
+  const onSurface = gravity.dist < gravity.radius + SHIP_BACK + 1;
   const power = onSurface ? THRUST * LAUNCH_BOOST : THRUST;
   if (input.thrust) {
     ship.velX += Math.cos(ship.angle) * power * seconds;
@@ -162,13 +166,13 @@ export function wrap(value: number, max: number): number {
 }
 
 export function contactWithPlanet(body: Entity, gravity: Gravity): boolean {
-  if (isShip(body)) return gravity.dist < PLANET_RADIUS + SHIP_BACK;
-  if (isBullet(body)) return gravity.dist < PLANET_RADIUS;
+  if (isShip(body)) return gravity.dist < gravity.radius + SHIP_BACK;
+  if (isBullet(body)) return gravity.dist < gravity.radius;
   return false;
 }
 
 export function landOnPlanet(ship: Ship, gravity: Gravity, planet: Planet) {
-  const minDist = PLANET_RADIUS + SHIP_BACK;
+  const minDist = planet.radius + SHIP_BACK;
   // 1. place the ship exactly on the surface
   ship.x = planet.posX - gravity.directionX * minDist;
   ship.y = planet.posY - gravity.directionY * minDist;
@@ -188,6 +192,7 @@ export function updateShip(seconds: number, ship: Ship, bullets: Bullet[], shipI
   }
   if(nearest !== undefined)
     applyInput(ship, bullets, shipInput, nearest, seconds);
+  limitSpeed(ship, MAX_SPEED);
 
   const touching = planets.find(p => contactWithPlanet(ship, gravityToPlanet(ship, p)));
     if (touching !== undefined) {
@@ -195,6 +200,15 @@ export function updateShip(seconds: number, ship: Ship, bullets: Bullet[], shipI
   }
     move(ship, seconds);
   }
+
+// speed limiter: if the body is faster than max, scale its velocity down (the direction stays the same)
+export function limitSpeed(body: Body, max: number) {
+  const speed = Math.hypot(body.velX, body.velY);
+  if (speed > max) {
+    body.velX *= max / speed;
+    body.velY *= max / speed;
+  }
+}
 
 export function updateBullets(seconds: number, planets: Planet[], bullets: Bullet[]) {
   for (const bullet of bullets) {

@@ -1,4 +1,4 @@
-import { type Ship, type Bullet, type ShipInput, makeShip, makeInput, type Star} from "./physics";
+import { type Ship, type Bullet, type ShipInput, makeShip, makeInput, type Star, type Planet} from "./physics";
 import type { ModeId } from "./modes";
 /*
 isType
@@ -29,6 +29,7 @@ export interface WelcomeMessage {
   color: number;
   id: string;
   stars: Star[];
+  planets: Planet[];   // this room's map, sent once like the stars
 }
 
 export interface InputMessage {

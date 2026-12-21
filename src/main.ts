@@ -2,8 +2,7 @@ import Phaser from "phaser";
 import { Keyboard } from "./client/input";
 import { Connection } from "./client/net";
 import { drawBackGround, drawResult, drawWorld } from "./client/render";
-import { WORLD, PLANET_RADIUS, updateShip, updateBullets } from "./shared/physics";
-import type { Planet } from "./shared/physics";
+import { WORLD, updateShip, updateBullets } from "./shared/physics";
 import "./style.css";
 import type { ModeId } from "./shared/modes";
 import { MenuScene } from "./client/menu"
@@ -11,7 +10,6 @@ import { MenuScene } from "./client/menu"
 
 
 
-const PLANET: Planet = { posX: WORLD.width / 2, posY: WORLD.height / 2, radius: PLANET_RADIUS };
 
 class GameScene extends Phaser.Scene {
   private keyboard!: Keyboard;
@@ -54,9 +52,9 @@ class GameScene extends Phaser.Scene {
       if (world.phase === "playing") {
         for (const p of world.players) {
           const keys = p.id === this.net.myId ? input : p.input;
-          updateShip(seconds, p.ship, world.bullets, { ...keys, fire: false }, [PLANET]);
+          updateShip(seconds, p.ship, world.bullets, { ...keys, fire: false }, this.net.planets);
         }
-        world.bullets = updateBullets(seconds, [PLANET], world.bullets);
+        world.bullets = updateBullets(seconds, this.net.planets, world.bullets);
         const player = world.players.find((p) => (p.id === this.net.myId));
         if (player !== undefined) {
           this.livesText.setText("lives: " + player.lives)
@@ -74,7 +72,7 @@ class GameScene extends Phaser.Scene {
     }
     this.gfx.clear();
     if (this.net.latest) {
-      drawWorld(this.gfx, this.net.latest);
+      drawWorld(this.gfx, this.net.latest, this.net.planets);
       if (this.net.latest.phase === "playing") {
         this.resultText.setText("")
       }
@@ -91,7 +89,11 @@ class GameScene extends Phaser.Scene {
     // the game ended for us: show the result for 3 seconds, then back to the menu (only schedule it once)
     if (this.net.result && !this.leaving) {
       this.leaving = true;
-      this.time.delayedCall(3000, () => this.scene.start("menu"));
+      // real-time timer: Phaser's clock (this.time) stops in a background tab, so tabs would leave one after another
+      setTimeout(() => {
+        this.net.close();              // leave the room now, even if this tab isn't drawing
+        this.scene.start("menu");
+      }, 3000);
     }
 
   }
