@@ -23,6 +23,7 @@ export class Room {
     private countSince = 0;   // tick when the number of players last changed
     private skips = new Set<string>();         // ids of the players who pressed skip
     private skippedAt: number | null = null;   // tick when the last player pressed skip, null = not everyone has
+    private cheaters = new Set<string>();      // ids of the players in cheat mode: their shots always hit
     private freeColors: number[];
     private players = new Map<WebSocket, Player>();
     private bullets: Bullet[] = [];
@@ -59,6 +60,7 @@ export class Room {
         if (player !== undefined) {
             console.log("player left", player.id);                    // gone from the next snapshot automatically
             this.skips.delete(player.id);
+            this.cheaters.delete(player.id);
             if (!MODES[this.mode].teams && player.color !== 0xffffff) this.freeColors.push(player.color);
         }
         this.players.delete(socket);
@@ -86,8 +88,13 @@ export class Room {
         }
         this.tickAsteroids(seconds);   // asteroids fly in every phase, so the waiting screen is alive too
         if (this.phase === "playing") {
+            const cheatShots: Player[] = [];   // cheaters who fired in this tick
             for (const player of this.players.values()) {
                 if (player.lives > 0) {
+                    if (player.input.fire && this.cheaters.has(player.id)) {
+                        cheatShots.push(player);
+                        player.input.fire = false;                   // no normal bullet for this shot
+                    }
                     updateShip(seconds, player.ship, this.bullets, player.input, this.planets);
                     player.input.fire = false;                       // fire once per press
                 }
@@ -102,6 +109,7 @@ export class Room {
                 if (hit.lives <= 0) justDied.push(hit);
                 return false;
             });
+            for (const shooter of cheatShots) this.cheatHit(shooter, players_, justDied);
             this.asteroidHits(players_, justDied);
             // a team is out when none of its ships has lives left -> everyone on it lost
             const teamAlive = (team: number) => players_.some(p => p.ship.team === team && p.lives > 0);
@@ -169,6 +177,17 @@ export class Room {
         });
     }
 
+    // cheat mode: the shot hits the nearest enemy at once, wherever they are
+    private cheatHit(shooter: Player, players: Player[], justDied: Player[]) {
+        const distance = (p: Player) => Math.hypot(p.ship.x - shooter.ship.x, p.ship.y - shooter.ship.y);
+        const enemies = players.filter(p => p.lives > 0 && p.ship.team !== shooter.ship.team);
+        if (enemies.length === 0) return;
+        const target = enemies.reduce((a, b) => distance(a) <= distance(b) ? a : b);
+        target.lives--;
+        if (target.lives <= 0) justDied.push(target);
+        this.explode(target.ship.x, target.ship.y, 12);
+    }
+
     // an explosion is an EVENT (like win/lose): sent once, the clients play the effect
     private explode(x: number, y: number, size: number) {
         this.broadcast({ tag: "explosion", x, y, size });
@@ -180,6 +199,8 @@ export class Room {
             if (player === undefined) return;
             const msg: NetMessage = JSON.parse(data);
             if (msg.tag === "input") {
+                if (msg.cheat === true) this.cheaters.add(player.id);
+                else this.cheaters.delete(player.id);
                 // keep a pending fire until the tick uses it
                 const strafe = clamp(msg.input.strafe);
                 const turn = clamp(msg.input.turn);

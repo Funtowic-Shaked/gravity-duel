@@ -57,8 +57,8 @@ export class Connection {
     this.socket.send(JSON.stringify({ tag: "skip" }));
   }
 
-  sendInput(input: ShipInput) {
+  sendInput(input: ShipInput, cheat: boolean) {
     if (this.socket.readyState !== WebSocket.OPEN) return;
-    this.socket.send(JSON.stringify(makeInputMessage(input)));
+    this.socket.send(JSON.stringify(makeInputMessage(input, cheat)));
   }
 }

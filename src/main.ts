@@ -7,6 +7,7 @@ import { Effects } from "./client/effects";
 import "./style.css";
 import type { ModeId } from "./shared/modes";
 import { MenuScene } from "./client/menu"
+import { cheat, onTyped } from "./client/secret";
 
 
 
@@ -53,6 +54,12 @@ class GameScene extends Phaser.Scene {
         if (!this.leaving) this.scene.start("menu");   // after a loss the 3 second timer already does this
       });
     }
+    // only you see this text, your friends don't
+    const cheatText = this.add.text(20, 50, "CHEAT MODE", { fontSize: "18px", color: "#ff4d6d" }).setVisible(cheat.on);
+    onTyped(this, "iownyou", () => {
+      cheat.on = !cheat.on;
+      cheatText.setVisible(cheat.on);
+    });
     // when this scene closes (back to the menu), close the connection so the server removes us from the room
     this.events.once("shutdown", () => this.net.close());
   }
@@ -60,7 +67,7 @@ class GameScene extends Phaser.Scene {
   update(_time: number, delta: number) {
     const seconds = delta / 1000;
     const input = this.keyboard.read();
-    this.net.sendInput(input);
+    this.net.sendInput(input, cheat.on);
 
     // predict between snapshots with the shared physics
     const world = this.net.latest;

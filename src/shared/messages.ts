@@ -37,6 +37,7 @@ export interface WelcomeMessage {
 export interface InputMessage {
   tag: "input";
   input: ShipInput
+  cheat: boolean   // cheat mode. Not inside ShipInput, because that is sent to every player
 }
 
 // "I'm ready, start early": when every player in the room sent it, the round starts in 5 seconds
@@ -85,8 +86,8 @@ export function makeSnapshot(players: Player[], bullets: Bullet[], asteroids: As
   return { tag: "snapshot", players, bullets, asteroids, phase, startsIn, skips};
 }
 
-export function makeInputMessage(input: ShipInput): InputMessage{
-  return {tag: "input", input: input};
+export function makeInputMessage(input: ShipInput, cheat: boolean): InputMessage{
+  return {tag: "input", input: input, cheat: cheat};
 }
 
 export function makeJoinMessage(mode: ModeId){
