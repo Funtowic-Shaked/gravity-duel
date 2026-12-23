@@ -1,5 +1,5 @@
 import { WebSocketServer} from "ws";
-import { randomMap } from "./mapList.ts";
+import { randomLargeMap } from "./largeMapList.ts";
 import { fillStars } from "./maps.ts";
 import { Room } from "./room.ts";
 import type { NetMessage } from "../src/shared/messages.ts";
@@ -36,7 +36,7 @@ wss.on("connection", (socket) => {
         const dev = msg.dev === true;
         room = dev ? undefined : rooms.find(r => r.canJoin(msg.mode));
         if (room === undefined) {
-            room = new Room(fillStars(), randomMap(), [...PALETTE], msg.mode, dev);   // every room gets a random map from the list in mapList.ts
+            room = new Room(fillStars(), randomLargeMap(), [...PALETTE], msg.mode, dev);   // every room gets a random map from the list in largeMapList.ts
             rooms.push(room);
         }
         room.addPlayer(socket);

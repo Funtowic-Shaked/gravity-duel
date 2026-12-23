@@ -11,8 +11,8 @@ export const PLANET_MASS = 3000000;   // mass of a PLANET_RADIUS planet (bigger 
 export const MAX_SPEED = 350;         // speed limiter for ships, px/s
 export const BULLET_SPEED = 600;      // lasers: always this fast, the ship's speed is NOT added (faster than MAX_SPEED, so you never catch your own shot)
 export const BULLET_LIFE = 1.5;       // seconds -> about 900 px of reach
-export const WORLD = { width: 1600, height: 900 };
-export const ASTEROID_MARGIN = 80;   // asteroids are removed once this far outside the screen
+export const WORLD = { width: 6400, height: 3600 };   // the whole map. Its edges are joined: fly out on the right, come in on the left
+export const VIEW = { width: 1600, height: 900 };     // the part of the map one player sees
 
 
 export interface Body {
@@ -78,8 +78,21 @@ export interface Position {
 export interface Planet {
   posX: number;
   posY: number;
+  velX: number;    // 0 for planets that stand still
+  velY: number;
   radius: number;
   mass: number;
+  color: number;
+  orbit?: Orbit;   // only planets that move have one
+}
+
+// an oval path around another planet of the same map
+export interface Orbit {
+  around: number;    // index of the planet in the middle (it must come earlier in the list)
+  radiusX: number;
+  radiusY: number;
+  period: number;    // seconds for one full trip, negative = the other way round
+  phase: number;     // angle at time 0, radians
 }
 
 // a glowing gas cloud in the background (only for looks, it has no gravity)
@@ -122,8 +135,8 @@ export function makeInput(): ShipInput{
 
 // ---------- shared physics (works for ships AND bullets) ----------
 export function gravityToPlanet(body: Body, planet: Planet): Gravity {
-  const dx = planet.posX - body.x;
-  const dy = planet.posY - body.y;
+  const dx = shortest(planet.posX - body.x, WORLD.width);
+  const dy = shortest(planet.posY - body.y, WORLD.height);
   const dist = Math.hypot(dx, dy);
   return {
     dist,
@@ -132,6 +145,51 @@ export function gravityToPlanet(body: Body, planet: Planet): Gravity {
     strength: planet.mass / (dist * dist),
     radius: planet.radius,
   };
+}
+
+// the edges of the map are joined, so there are two ways to every point: this is the shorter one
+export function shortest(difference: number, size: number): number {
+  return difference - size * Math.round(difference / size);
+}
+
+// how far to go (x, y) from one point to another, the short way
+export function offset(from: Position, to: Position): Position {
+  return { x: shortest(to.x - from.x, WORLD.width), y: shortest(to.y - from.y, WORLD.height) };
+}
+
+export function distance(a: Position, b: Position): number {
+  const { x, y } = offset(a, b);
+  return Math.hypot(x, y);
+}
+
+// is b on the screen of somebody who looks at a? extra = px around the screen that count too
+export function inView(a: Position, b: Position, extra = 0): boolean {
+  const { x, y } = offset(a, b);
+  return Math.abs(x) < VIEW.width / 2 + extra && Math.abs(y) < VIEW.height / 2 + extra;
+}
+
+// Where every planet is at a moment in time. It only depends on the time, so the server and
+// all players get the same answer without sending planet positions over the network.
+export function placeAt(planets: Planet[], seconds: number): Planet[] {
+  const placed: Planet[] = [];
+  for (const p of planets) {
+    if (p.orbit === undefined) {
+      placed.push(p);
+      continue;
+    }
+    const o = p.orbit;
+    const middle = placed[o.around];   // already moved, so a moon follows its planet
+    const speed = (Math.PI * 2) / o.period;   // radians per second
+    const a = o.phase + seconds * speed;
+    placed.push({
+      ...p,
+      posX: middle.posX + Math.cos(a) * o.radiusX,
+      posY: middle.posY + Math.sin(a) * o.radiusY,
+      velX: middle.velX - Math.sin(a) * o.radiusX * speed,
+      velY: middle.velY + Math.cos(a) * o.radiusY * speed,
+    });
+  }
+  return placed;
 }
 
 export function applyInput(ship: Ship, bullets: Bullet[], input: ShipInput, gravity: Gravity, seconds: number) {
@@ -166,15 +224,8 @@ export function applyGravity(body: Body, gravity: Gravity, seconds: number) {
 }
 
 export function move(body: Entity, seconds: number) {
-  const nextX = body.x + body.velX * seconds;
-  const nextY = body.y + body.velY * seconds;
-  if (isShip(body)) {
-    body.x = wrap(nextX, WORLD.width);
-    body.y = wrap(nextY, WORLD.height);
-  } else {
-    body.x = nextX;
-    body.y = nextY;
-  }
+  body.x = wrap(body.x + body.velX * seconds, WORLD.width);
+  body.y = wrap(body.y + body.velY * seconds, WORLD.height);
 }
 
 export function wrap(value: number, max: number): number {
@@ -195,8 +246,8 @@ export function landOnPlanet(ship: Ship, gravity: Gravity, planet: Planet) {
   // 1. place the ship exactly on the surface
   ship.x = planet.posX - gravity.directionX * minDist;
   ship.y = planet.posY - gravity.directionY * minDist;
-  // 2. remove the velocity going into the planet
-  const inward = ship.velX * gravity.directionX + ship.velY * gravity.directionY;
+  // 2. remove the velocity going into the planet (the planet can be moving too)
+  const inward = (ship.velX - planet.velX) * gravity.directionX + (ship.velY - planet.velY) * gravity.directionY;
   if (inward > 0) {
     ship.velX -= inward * gravity.directionX;
     ship.velY -= inward * gravity.directionY;
@@ -216,6 +267,12 @@ export function updateShip(seconds: number, ship: Ship, bullets: Bullet[], shipI
   const touching = planets.find(p => contactWithPlanet(ship, gravityToPlanet(ship, p)));
     if (touching !== undefined) {
       landOnPlanet(ship, gravityToPlanet(ship, touching), touching);
+      // parked on a moving planet: ride along with it
+      const noKeys = !shipInput.thrust && !shipInput.reverse && shipInput.strafe === 0;
+      if (touching.orbit !== undefined && noKeys) {
+        ship.velX = touching.velX;
+        ship.velY = touching.velY;
+      }
   }
     move(ship, seconds);
   }
@@ -241,10 +298,6 @@ export function updateAsteroids(seconds: number, planets: Planet[], asteroids: A
   }
 }
 
-export function outsideWorld(body: Body, margin: number): boolean {
-  return body.x < -margin || body.x > WORLD.width + margin || body.y < -margin || body.y > WORLD.height + margin;
-}
-
 export function updateBullets(seconds: number, planets: Planet[], bullets: Bullet[]) {
   for (const bullet of bullets) {
     for (const planet of planets) {
@@ -254,7 +307,7 @@ export function updateBullets(seconds: number, planets: Planet[], bullets: Bulle
     bullet.life -= seconds;
   }
   // keep only bullets that are still alive and didn't hit the planet
-  return bullets.filter(b => b.life > 0 && !planets.some(p => contactWithPlanet(b, gravityToPlanet(b, p))) && b.x >= 0 && b.x <= WORLD.width && b.y >= 0 && b.y <= WORLD.height);
+  return bullets.filter(b => b.life > 0 && !planets.some(p => contactWithPlanet(b, gravityToPlanet(b, p))));
 }
 export function fireBullet(ship: Ship, bullets: Bullet[]) {
   const nose = pointAt(ship, ship.angle, SHIP_NOSE);
@@ -279,7 +332,7 @@ export function pointAt(body: Body, a: number, r: number) {
 export function findHit(bullet: Bullet, players: Player[]): Player | undefined {
   return players.find(p =>
   p.ship.team !== bullet.team &&   // no friendly fire (you are on your own team too)
-  Math.hypot(p.ship.x - bullet.x, p.ship.y - bullet.y) < SHIP_BACK 
+  distance(p.ship, bullet) < SHIP_BACK 
   && p.lives > 0
   );
 }

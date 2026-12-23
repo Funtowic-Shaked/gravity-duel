@@ -1,10 +1,15 @@
 import Phaser from "phaser";
 import { Keyboard } from "./client/input";
 import { Connection } from "./client/net";
-import { drawBackGround, drawResult, drawWorld } from "./client/render";
-import { WORLD, updateShip, updateBullets, updateAsteroids } from "./shared/physics";
+import { drawResult, drawWorld } from "./client/render";
+import { type ShipInput, VIEW, placeAt, updateShip, updateBullets, updateAsteroids } from "./shared/physics";
 import { Effects } from "./client/effects";
 import { Hearts } from "./client/hearts";
+import { Camera } from "./client/camera";
+import { Sky } from "./client/sky";
+import { Smoother } from "./client/smooth";
+import { Sonar } from "./client/sonar";
+import { type Player, type SnapshotMessage, watchedSpot } from "./shared/messages";
 import "./style.css";
 import { BOT_LEVELS, MODES, type BotLevel, type ModeId } from "./shared/modes";
 import { MenuScene } from "./client/menu"
@@ -18,8 +23,11 @@ class GameScene extends Phaser.Scene {
   private keyboard!: Keyboard;
   private net!: Connection;
   private gfx!: Phaser.GameObjects.Graphics;
-  private bgGfx!: Phaser.GameObjects.Graphics;   // stars + nebula, drawn once
-  private bgDrawn = false;
+  private sky: Sky | null = null;                // stars + nebula, made when the welcome message is here
+  private view = new Camera();                   // follows your ship
+  private sonar = new Sonar();
+  private smoother = new Smoother();
+  private players: Player[] = [];                // the players as we draw them, without the small jumps of the snapshots
   private resultText!: Phaser.GameObjects.Text;
   private hudGfx!: Phaser.GameObjects.Graphics;   // hearts, drawn on top of everything
   private hearts = new Hearts();
@@ -38,19 +46,22 @@ class GameScene extends Phaser.Scene {
      this.leaving = false;
      this.effects = new Effects();
      this.hearts = new Hearts();
-     this.bgDrawn = false;
+     this.sky = null;
+     this.view = new Camera();
+     this.sonar = new Sonar();
+     this.smoother = new Smoother();
+     this.players = [];
   }
   create() {
-    // creation order = drawing order: background, world, then text on top
-    this.bgGfx = this.add.graphics();
+    // creation order = drawing order: world, then text on top (the sky comes later but has a lower depth)
     this.gfx = this.add.graphics();
-    this.resultText = this.add.text(WORLD.width / 2, 40, "", { fontSize: "32px", color: "#ffffff" }).setOrigin(0.5);
+    this.resultText = this.add.text(VIEW.width / 2, 40, "", { fontSize: "32px", color: "#ffffff" }).setOrigin(0.5);
     this.hudGfx = this.add.graphics();
-    this.skipButton = this.add.text(WORLD.width / 2, 95, "", { fontSize: "24px", color: "#ffffff", backgroundColor: "#3b4cca", padding: { x: 16, y: 8 } })
+    this.skipButton = this.add.text(VIEW.width / 2, 95, "", { fontSize: "24px", color: "#ffffff", backgroundColor: "#3b4cca", padding: { x: 16, y: 8 } })
       .setOrigin(0.5).setVisible(false).setInteractive({ useHandCursor: true });
     this.skipButton.on("pointerdown", () => this.net.sendSkip());
     // "Add a bot:  Easy  Medium  Hard", at the bottom of the screen
-    this.botButtons = this.add.container(WORLD.width / 2, WORLD.height - 40).setVisible(false);
+    this.botButtons = this.add.container(VIEW.width / 2, VIEW.height - 40).setVisible(false);
     this.botButtons.add(this.add.text(-180, 0, "Add a bot:", { fontSize: "24px", color: "#ffffff" }).setOrigin(1, 0.5));
     (Object.keys(BOT_LEVELS) as BotLevel[]).forEach((level, i) => {
       const button = this.add.text(-90 + i * 130, 0, BOT_LEVELS[level].label, { fontSize: "24px", color: "#ffffff", backgroundColor: BOT_LEVELS[level].color, padding: { x: 16, y: 8 } })
@@ -85,16 +96,14 @@ class GameScene extends Phaser.Scene {
     // predict between snapshots with the shared physics
     const world = this.net.latest;
     if (world !== null) {
-      updateAsteroids(seconds, this.net.planets, world.asteroids);   // asteroids move in every phase
+      // small steps like on the server: in one big step (a slow frame) a ship could fly into a planet
+      const steps = Math.max(1, Math.round(Math.min(seconds, 0.25) * 60));
+      for (let i = 0; i < steps; i++) this.predict(world, input, Math.min(seconds, 0.25) / steps);
       const me = world.players.find(p => p.id === this.net.myId);
       if (me !== undefined) this.hearts.setLives(me.lives);         // a lost life breaks a heart
-      if (world.phase === "playing") {
-        for (const p of world.players) {
-          const keys = p.id === this.net.myId ? input : p.input;
-          updateShip(seconds, p.ship, world.bullets, { ...keys, fire: false }, this.net.planets);
-        }
-        world.bullets = updateBullets(seconds, this.net.planets, world.bullets);
-      }
+      this.players = this.smoother.update(seconds, world.players);
+      this.view.lookAt(watchedSpot(this.players, this.net.myId));
+      if (world.phase !== "waiting") this.sonar.update(seconds, this.players, this.net.myId);
     }
     // explosions the server told us about: particles + a small screen shake for big ones
     for (const e of this.net.explosions) {
@@ -105,6 +114,19 @@ class GameScene extends Phaser.Scene {
     this.effects.update(seconds);
     this.hearts.update(seconds);
     this.draw();
+  }
+
+  // move everything a little further, with the same physics as the server
+  private predict(world: SnapshotMessage, input: ShipInput, seconds: number) {
+    world.time += seconds;
+    const planets = placeAt(this.net.planets, world.time);
+    updateAsteroids(seconds, planets, world.asteroids);   // asteroids move in every phase
+    if (world.phase !== "playing") return;
+    for (const p of world.players) {
+      const keys = p.id === this.net.myId ? input : p.input;
+      updateShip(seconds, p.ship, world.bullets, { ...keys, fire: false }, planets);
+    }
+    world.bullets = updateBullets(seconds, planets, world.bullets);
   }
 
   // shown while the lobby countdown runs, until every player pressed it
@@ -126,17 +148,19 @@ class GameScene extends Phaser.Scene {
   }
 
   draw() {
-    // the stars arrive once, in the welcome, so draw the background the first time they are here
-    if (!this.bgDrawn && this.net.stars.length > 0) {
-      drawBackGround(this.bgGfx, this.net.stars, this.net.nebulas);
-      this.bgDrawn = true;
-    }
+    // the stars arrive once, in the welcome, so make the sky the first time they are here
+    if (this.sky === null && this.net.stars.length > 0) this.sky = new Sky(this, this.net.stars, this.net.nebulas);
+    this.sky?.follow(this.view);
     this.gfx.clear();
+    this.gfx.setPosition(-this.view.left, -this.view.top);
+    this.hudGfx.clear();
     this.drawSkipButton();
     this.drawBotButtons();
     if (this.net.latest) {
-      drawWorld(this.gfx, this.net.latest, this.net.planets, this.net.myId);
-      this.effects.draw(this.gfx);
+      const planets = placeAt(this.net.planets, this.net.latest.time);
+      drawWorld(this.gfx, { ...this.net.latest, players: this.players }, planets, this.net.myId, this.view);
+      this.effects.draw(this.gfx, this.view);
+      if (this.net.latest.phase !== "waiting") this.sonar.draw(this.hudGfx, this.view, planets, this.players.find(p => p.id === this.net.myId));
       if (this.net.latest.phase === "playing") {
         this.resultText.setText("")
       }
@@ -149,7 +173,6 @@ class GameScene extends Phaser.Scene {
       }
     }
     if (this.net.result) drawResult(this.resultText, this.net.result);
-    this.hudGfx.clear();
     this.hearts.draw(this.hudGfx);
 
     // the game ended for us: show the result for 3 seconds, then back to the menu (only schedule it once)
@@ -167,8 +190,8 @@ class GameScene extends Phaser.Scene {
 
 new Phaser.Game({
   type: Phaser.AUTO,
-  width: WORLD.width,
-  height: WORLD.height,
+  width: VIEW.width,
+  height: VIEW.height,
   backgroundColor: "#05060f",
   parent: "app",
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },

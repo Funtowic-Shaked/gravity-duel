@@ -1,9 +1,10 @@
-import type { Asteroid, Bullet, Nebula, Planet, Star } from "../src/shared/physics";
-import { WORLD, updateShip, updateBullets, findHit, makeShip, updateAsteroids, contactWithPlanet, gravityToPlanet, outsideWorld, ASTEROID_MARGIN, SHIP_BACK } from "../src/shared/physics";
+import type { Asteroid, Bullet, Planet, Position, Star } from "../src/shared/physics";
+import { updateShip, updateBullets, findHit, makeShip, updateAsteroids, contactWithPlanet, gravityToPlanet, distance, inView, placeAt, SHIP_BACK } from "../src/shared/physics";
 import { randomAsteroid, ASTEROIDS } from "./asteroids";
 import { Bot } from "./bots";
 import type { GameMap } from "./mapList";
-import { type Player, makePlayer, makeSnapshot } from "../src/shared/messages";
+import { startAngle, startSpots } from "./largeMapList";
+import { type Player, makePlayer, makeSnapshot, watchedSpot } from "../src/shared/messages";
 import type { Phase, NetMessage } from "../src/shared/messages";
 import { clamp } from "./validate";
 import type {BotLevel, ModeId} from "../src/shared/modes.ts";
@@ -13,7 +14,7 @@ import WebSocket from "ws"
 const TEAM_COLORS = [0x4da6ff, 0xff4d6d];   // Teams: blue team, red team
 const START_DELAY = 30;                      // FFA/Teams: seconds the player count must stay the same before starting
 const SKIP_DELAY = 5;                        // seconds until the start once every player pressed skip
-const SPAWN_CLEARANCE = 70;                  // px between a spawn point and a planet's surface
+const NEARBY = 300;                          // px around a player's screen: things in there are sent too, they may fly in
 
 export class Room {
     
@@ -32,16 +33,16 @@ export class Room {
     private asteroids: Asteroid[] = [];
     private nextAsteroid = 2 * Room.TICK_RATE;   // tick when the next asteroid flies in
     private stars: Star[];
-    private planets: Planet[];
-    private nebulas: Nebula[];
+    private map: GameMap;
+    private planets: Planet[];                 // where the map's planets are right now
     private phase: Phase = "waiting";
 
 
     constructor(stars: Star[], map: GameMap, freeColors: number[], mode: ModeId, dev = false) {
         this.freeColors = freeColors;
         this.stars = stars
+        this.map = map;
         this.planets = map.planets;
-        this.nebulas = map.nebulas;
         this.mode = mode;
         this.dev = dev;
     }
@@ -55,8 +56,11 @@ export class Room {
         const team = this.pickTeam();
         // Teams: one colour per team so you can tell friend from enemy, otherwise one colour per player
         const color = MODES[this.mode].teams ? TEAM_COLORS[team] : (this.freeColors.shift() ?? 0xffffff);
-        const spawn = this.spawnPoint(this.everyone().length, MODES[this.mode].size);
-        return makePlayer(crypto.randomUUID(), color, spawn.x, spawn.y, team);
+        const total = MODES[this.mode].size;
+        const spot = startSpots(this.map, total)[this.everyone().length % total];
+        const player = makePlayer(crypto.randomUUID(), color, spot.x, spot.y, team);
+        player.ship.angle = startAngle(spot);
+        return player;
     }
 
     // fill one free seat with a bot, only before the round starts
@@ -73,7 +77,7 @@ export class Room {
         this.players.set(socket, player);
         this.countSince = this.tickCount;   // count changed -> the 30s start timer restarts
         this.updateSkip();                  // the new player hasn't pressed skip yet
-        socket.send(JSON.stringify({ tag: "welcome", id: player.id, color: player.color, stars: this.stars, planets: this.planets, nebulas: this.nebulas }));
+        socket.send(JSON.stringify({ tag: "welcome", id: player.id, color: player.color, stars: this.stars, planets: this.map.planets, nebulas: this.map.nebulas }));
         console.log("player connected", player.id);
     }
     removePlayer(socket: WebSocket) {
@@ -95,18 +99,12 @@ export class Room {
         this.skippedAt = everyone ? this.tickCount : null;
     }
 
-    broadcast(msg: NetMessage) {
-        const text = JSON.stringify(msg);
-        for (const socket of this.players.keys()) {
-            socket.send(text);
-        }
-    }
-
     tick() {
         const seconds = 1 / Room.TICK_RATE;
         if (this.phase === "waiting" && this.startsIn() === 0) {
             this.startRound();
         }
+        this.planets = placeAt(this.map.planets, this.time());
         this.tickAsteroids(seconds);   // asteroids fly in every phase, so the waiting screen is alive too
         if (this.phase === "playing") {
             const cheatShots: Player[] = [];   // cheaters who fired in this tick
@@ -157,17 +155,27 @@ export class Room {
             }
         }
         if (this.tickCount % 3 === 0) {                         // 20 snapshots/sec
-            const snapshot = JSON.stringify(makeSnapshot(this.everyone(), this.bullets, this.asteroids, this.phase, this.phase === "waiting" ? this.startsIn() : null, [...this.skips]));
-            for (const socket of this.players.keys()) {
-                socket.send(snapshot);
+            const everyone = this.everyone();
+            const startsIn = this.phase === "waiting" ? this.startsIn() : null;
+            for (const [socket, player] of this.players) {
+                // the map is big, so everyone gets only the bullets and asteroids near their own screen
+                const spot = watchedSpot(everyone, player.id);
+                const near = (thing: Position) => inView(spot, thing, NEARBY);
+                socket.send(JSON.stringify(makeSnapshot(this.time(), everyone, this.bullets.filter(near), this.asteroids.filter(near), this.phase, startsIn, [...this.skips])));
             }
         }
         this.tickCount++;
     }
-    // spawn new asteroids, move them, and blow up the ones that hit a planet or left the screen
+    // seconds since the room opened
+    private time(): number {
+        return this.tickCount / Room.TICK_RATE;
+    }
+
+    // spawn new asteroids, move them, and blow up the ones that hit a planet
     private tickAsteroids(seconds: number) {
         if (this.tickCount >= this.nextAsteroid) {
-            if (this.asteroids.length < ASTEROIDS.max) this.asteroids.push(randomAsteroid());
+            const rock = this.asteroids.length < ASTEROIDS.max ? randomAsteroid(this.planets, this.everyone().map(p => p.ship)) : undefined;
+            if (rock !== undefined) this.asteroids.push(rock);
             const wait = ASTEROIDS.every.start + Math.random() * (ASTEROIDS.every.end - ASTEROIDS.every.start);
             this.nextAsteroid = this.tickCount + Math.round(wait * Room.TICK_RATE);
         }
@@ -177,20 +185,20 @@ export class Room {
                 this.explode(a.x, a.y, a.radius);   // crashed into a planet
                 return false;
             }
-            return !outsideWorld(a, ASTEROID_MARGIN);
+            return true;
         });
     }
 
     // while playing: bullets break asteroids, and an asteroid that hits a ship costs it a life
     private asteroidHits(players: Player[], justDied: Player[]) {
         this.asteroids = this.asteroids.filter(a => {
-            const bullet = this.bullets.find(b => Math.hypot(b.x - a.x, b.y - a.y) < a.radius);
+            const bullet = this.bullets.find(b => distance(a, b) < a.radius);
             if (bullet !== undefined) {
                 this.bullets = this.bullets.filter(b => b !== bullet);
                 this.explode(a.x, a.y, a.radius * 0.7);
                 return false;
             }
-            const ship = players.find(p => p.lives > 0 && Math.hypot(p.ship.x - a.x, p.ship.y - a.y) < a.radius + SHIP_BACK);
+            const ship = players.find(p => p.lives > 0 && distance(p.ship, a) < a.radius + SHIP_BACK);
             if (ship !== undefined) {
                 ship.lives--;
                 if (ship.lives <= 0) justDied.push(ship);
@@ -203,18 +211,21 @@ export class Room {
 
     // cheat mode: the shot hits the nearest enemy at once, wherever they are
     private cheatHit(shooter: Player, players: Player[], justDied: Player[]) {
-        const distance = (p: Player) => Math.hypot(p.ship.x - shooter.ship.x, p.ship.y - shooter.ship.y);
         const enemies = players.filter(p => p.lives > 0 && p.ship.team !== shooter.ship.team);
         if (enemies.length === 0) return;
-        const target = enemies.reduce((a, b) => distance(a) <= distance(b) ? a : b);
+        const target = enemies.reduce((a, b) => distance(a.ship, shooter.ship) <= distance(b.ship, shooter.ship) ? a : b);
         target.lives--;
         if (target.lives <= 0) justDied.push(target);
         this.explode(target.ship.x, target.ship.y, 12);
     }
 
-    // an explosion is an EVENT (like win/lose): sent once, the clients play the effect
+    // an explosion is an EVENT (like win/lose): sent once to everyone who can see it, the clients play the effect
     private explode(x: number, y: number, size: number) {
-        this.broadcast({ tag: "explosion", x, y, size });
+        const text = JSON.stringify({ tag: "explosion", x, y, size });
+        const everyone = this.everyone();
+        for (const [socket, player] of this.players) {
+            if (inView(watchedSpot(everyone, player.id), { x, y }, size)) socket.send(text);
+        }
     }
 
     handleMessage(socket: WebSocket, data: string) {
@@ -281,10 +292,14 @@ export class Room {
                 p.ship.color = p.color;
             });
         }
-        // spread everyone around the planet for the number of players actually here
+        // spread everyone around the map for the number of players actually here. No start spot is perfectly fair,
+        // so every round starts at another slot. Teams only swap sides, so teammates stay together
+        const spots = startSpots(this.map, players.length);
+        const shift = MODES[this.mode].teams ? Math.floor(Math.random() * 2) * players.length / 2 : Math.floor(Math.random() * players.length);
         players.forEach((p, i) => {
-            const spawn = this.spawnPoint(i, players.length);
+            const spawn = spots[(i + shift) % players.length];
             p.ship = makeShip(spawn.x, spawn.y, p.id, p.color, p.ship.team);
+            p.ship.angle = startAngle(spawn);   // facing the middle of the map
             p.spawn = spawn;   // the station moves with the start spot
             p.lives = 3;
         });
@@ -300,20 +315,5 @@ export class Room {
         let team = 0;
         while (used.includes(team)) team++;   // smallest free number
         return team;
-    }
-
-    // spread the ships evenly around the planet by slot number, slot 0 on top
-    // spread the ships evenly on a big oval around the middle of the screen, slot 0 on top.
-    // planets are random now, so if a spot is too close to one, slide along the oval until it's clear
-    private spawnPoint(slot: number, total: number): { x: number; y: number } {
-        let a = (slot / total) * Math.PI * 2 - Math.PI / 2;
-        for (let step = 0; step < 40; step++) {
-            const x = WORLD.width / 2 + Math.cos(a) * WORLD.width * 0.35;
-            const y = WORLD.height / 2 + Math.sin(a) * WORLD.height * 0.35;
-            const clear = this.planets.every(p => Math.hypot(p.posX - x, p.posY - y) > p.radius + SPAWN_CLEARANCE);
-            if (clear) return { x, y };
-            a += 0.15;
-        }
-        return { x: WORLD.width / 2, y: 40 };   // fallback: top of the screen
     }
 }

@@ -1,4 +1,4 @@
-import { type Ship, type Bullet, type ShipInput, makeShip, makeInput, type Star, type Planet, type Nebula, type Asteroid} from "./physics";
+import { type Ship, type Bullet, type ShipInput, makeShip, makeInput, type Star, type Planet, type Nebula, type Asteroid, type Position} from "./physics";
 import type { BotLevel, ModeId } from "./modes";
 /*
 isType
@@ -8,6 +8,9 @@ export const isLoseMsg = (x: NetMessage): x is LoseMessage => x.tag === "lose";
 export const isWinMsg = (x: NetMessage): x is WinMessage => x.tag === "win";
 export const isSnapshotMsg = (x: NetMessage): x is SnapshotMessage => x.tag === "snapshot";
 
+
+// seconds between two sonar pings. The sonar shows every player where the others are
+export const SONAR_EVERY = 2.5;
 
 /*Interfaces
 ---------------------------------------------------------------
@@ -54,9 +57,10 @@ export interface AddBotMessage {
 
 export interface SnapshotMessage{
   tag: "snapshot";
-  players: Player[];
-  bullets: Bullet[];
-  asteroids: Asteroid[];
+  time: number;              // the room's clock in seconds: it says where the moving planets are
+  players: Player[];         // everybody, the sonar needs them
+  bullets: Bullet[];         // only the ones near your screen
+  asteroids: Asteroid[];     // only the ones near your screen
   phase: Phase;
   startsIn: number | null;   // seconds until the round starts, null = not enough players yet
   skips: string[];           // ids of the players who pressed skip
@@ -90,8 +94,17 @@ export function makePlayer(id: string, color: number, x: number, y: number, team
   };
 }
 
-export function makeSnapshot(players: Player[], bullets: Bullet[], asteroids: Asteroid[], phase: Phase, startsIn: number | null, skips: string[]): SnapshotMessage {
-  return { tag: "snapshot", players, bullets, asteroids, phase, startsIn, skips};
+export function makeSnapshot(time: number, players: Player[], bullets: Bullet[], asteroids: Asteroid[], phase: Phase, startsIn: number | null, skips: string[]): SnapshotMessage {
+  return { tag: "snapshot", time, players, bullets, asteroids, phase, startsIn, skips};
+}
+
+// What a player's camera follows: their own ship, or a teammate who still flies after they lost.
+// The server uses it too, to send only the things near that spot
+export function watchedSpot(players: Player[], myId: string): Position {
+  const me = players.find(p => p.id === myId);
+  if (me === undefined) return { x: 0, y: 0 };
+  if (me.lives > 0) return me.ship;
+  return players.find(p => p.lives > 0 && p.ship.team === me.ship.team)?.ship ?? me.ship;
 }
 
 export function makeInputMessage(input: ShipInput, cheat: boolean): InputMessage{

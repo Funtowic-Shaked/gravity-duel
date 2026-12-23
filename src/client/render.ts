@@ -1,46 +1,29 @@
 import Phaser from "phaser";
 import { pointAt, SHIP_BACK, SHIP_NOSE } from "../shared/physics";
-import type { Asteroid, Nebula, Planet, Ship, ShipInput, Star } from "../shared/physics";
+import type { Asteroid, Planet, Ship, ShipInput } from "../shared/physics";
 import type {SnapshotMessage } from "../shared/messages";
+import type { Camera } from "./camera";
 
-const PUFFS = 15;   // circles in one nebula cloud
-
-// Drawn ONCE on its own Graphics (never cleared): nebula clouds, then stars.
-// The server sends both, so every player in the room sees the same sky.
-export function drawBackGround(gfx: Phaser.GameObjects.Graphics, stars: Star[], nebulas: Nebula[]){
-    // each cloud is many faint circles on top of each other, so the middle glows and the edges fade.
-    // the "random" offsets come from the cloud's position, so a map looks the same every time
-    for (const n of nebulas) {
-        const rand = (k: number) => fract(Math.sin(k * 12.9898 + n.x + n.y * 0.37) * 43758.5453);   // 0..1
-        gfx.fillStyle(n.color, 0.022);
-        for (let k = 0; k < PUFFS; k++) {
-            const dx = (rand(k * 3) - 0.5) * 300 * n.size;
-            const dy = (rand(k * 3 + 1) - 0.5) * 300 * n.size;
-            gfx.fillCircle(n.x + dx, n.y + dy, (115 + rand(k * 3 + 2) * 90) * n.size);
-        }
-    }
-    // stars (bright ones get a soft halo)
-    for (const star of stars) {
-        if (star.size > 1.7) {
-            gfx.fillStyle(0xbfd4ff, 0.12);
-            gfx.fillCircle(star.pos.x, star.pos.y, star.size * 3);
-        }
-        gfx.fillStyle(0xffffff, star.alpha);
-        gfx.fillCircle(star.pos.x, star.pos.y, star.size);
-    }
-}
-
-export function drawWorld(gfx: Phaser.GameObjects.Graphics, snapshot: SnapshotMessage, planets: Planet[], myId: string) {
+// everything is drawn in map coordinates. gfx itself is moved, so the right part of the map is on the screen.
+// camera.near() handles the joined edges, camera.sees() skips what is outside the screen
+export function drawWorld(gfx: Phaser.GameObjects.Graphics, snapshot: SnapshotMessage, planets: Planet[], myId: string, camera: Camera) {
     for (const planet of planets) {
-        drawPlanet(gfx, planet.posX, planet.posY, planet.radius);
+        const spot = { x: planet.posX, y: planet.posY };
+        if (!camera.sees(spot, planet.radius * 2.2)) continue;
+        const { x, y } = camera.near(spot);
+        drawPlanet(gfx, x, y, planet.radius, planet.color);
     }
     // a small station at every start spot, marked in the colour of the ship that starts there
     for (const player of snapshot.players) {
-        drawStation(gfx, player.spawn.x, player.spawn.y, player.color);
+        if (!camera.sees(player.spawn, 40)) continue;
+        const { x, y } = camera.near(player.spawn);
+        drawStation(gfx, x, y, player.color);
     }
 
     // bullets (under the ships)
-    for (const bullet of snapshot.bullets) {
+    for (const shot of snapshot.bullets) {
+        if (!camera.sees(shot, 40)) continue;
+        const bullet = camera.near(shot);
         // trail: a short line backwards along the velocity
         gfx.lineStyle(2, bullet.color, 0.45);
         gfx.lineBetween(bullet.x, bullet.y, bullet.x - bullet.velX * 0.04, bullet.y - bullet.velY * 0.04);
@@ -54,13 +37,13 @@ export function drawWorld(gfx: Phaser.GameObjects.Graphics, snapshot: SnapshotMe
     }
 
     for (const asteroid of snapshot.asteroids) {
-        drawAsteroid(gfx, asteroid);
+        if (camera.sees(asteroid, 40)) drawAsteroid(gfx, camera.near(asteroid));
     }
 
     // ships
     for (const player of snapshot.players) {
-        if (player.lives > 0)
-            drawShip(gfx, player.ship, player.input, player.id === myId);
+        if (player.lives > 0 && camera.sees(player.ship, 40))
+            drawShip(gfx, camera.near(player.ship), player.input, player.id === myId);
     }
 }
 
@@ -113,37 +96,42 @@ function fract(v: number): number {
     return v - Math.floor(v);
 }
 
-function drawPlanet(gfx: Phaser.GameObjects.Graphics, x: number, y: number, r: number) {
+// k < 1 = darker, k > 1 = brighter
+function shade(color: number, k: number): number {
+    const part = (shift: number) => Math.min(255, Math.round(((color >> shift) & 255) * k));
+    return (part(16) << 16) | (part(8) << 8) | part(0);
+}
+
+function drawPlanet(gfx: Phaser.GameObjects.Graphics, x: number, y: number, r: number, color: number) {
     // glow: big faint circles
-    gfx.fillStyle(0x4f6dff, 0.05);
+    const glow = shade(color, 1.35);
+    gfx.fillStyle(glow, 0.05);
     gfx.fillCircle(x, y, r * 2.2);
-    gfx.fillStyle(0x4f6dff, 0.08);
+    gfx.fillStyle(glow, 0.08);
     gfx.fillCircle(x, y, r * 1.6);
-    gfx.fillStyle(0x4f6dff, 0.12);
+    gfx.fillStyle(glow, 0.12);
     gfx.fillCircle(x, y, r * 1.25);
     // body
-    gfx.fillStyle(0x3b4cca);
+    gfx.fillStyle(color);
     gfx.fillCircle(x, y, r);
     // shadow (bottom-right) and highlight (top-left) give it a 3D look
-    gfx.fillStyle(0x1f2a80, 0.8);
+    gfx.fillStyle(shade(color, 0.6), 0.8);
     gfx.fillCircle(x + r * 0.25, y + r * 0.25, r * 0.75);
-    gfx.fillStyle(0x7f95ff, 0.45);
+    gfx.fillStyle(shade(color, 1.8), 0.45);
     gfx.fillCircle(x - r * 0.35, y - r * 0.35, r * 0.35);
     // atmosphere ring
-    gfx.lineStyle(2, 0x9fb4ff, 0.5);
+    gfx.lineStyle(2, shade(color, 2), 0.5);
     gfx.strokeCircle(x, y, r + 3);
 }
 
-// isMe: your own ship is a bit bigger, has a thick outline and a faint circle in its colour,
+// every ship has the same size. isMe: your own ship has a brighter outline and a thin circle in its colour,
 // so you find it at a glance (in Teams your teammates have the same colour, but no circle)
 function drawShip(gfx: Phaser.GameObjects.Graphics, ship: Ship, input: ShipInput, isMe: boolean) {
   const back = ship.angle + Math.PI;
-  const scale = isMe ? 1.2 : 1;
+  const scale = 1.2;
   if (isMe) {
-    gfx.fillStyle(ship.color, 0.14);
-    gfx.fillCircle(ship.x, ship.y, 26);
-    gfx.lineStyle(2, ship.color, 0.5);
-    gfx.strokeCircle(ship.x, ship.y, 26);
+    gfx.lineStyle(1.5, ship.color, 0.45);
+    gfx.strokeCircle(ship.x, ship.y, 21);
   }
   // flame: random length every frame makes it flicker
   if (input.thrust) {
@@ -193,8 +181,8 @@ function drawShip(gfx: Phaser.GameObjects.Graphics, ship: Ship, input: ShipInput
   ];
   gfx.fillStyle(ship.color);
   fillPoly(gfx, body);
-  if (isMe) gfx.lineStyle(3, 0xffffff, 0.95);   // bold outline for your ship
-  else gfx.lineStyle(1.5, 0xffffff, 0.55);
+  if (isMe) gfx.lineStyle(2, 0xffffff, 0.95);   // brighter outline for your ship
+  else gfx.lineStyle(2, 0xffffff, 0.6);
   strokePoly(gfx, body);
   // cockpit
   const cockpit = pointAt(ship, ship.angle, 4);

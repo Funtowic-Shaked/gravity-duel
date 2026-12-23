@@ -1,10 +1,10 @@
 import Phaser from "phaser";
-import { WORLD } from "../shared/physics";
+import { VIEW } from "../shared/physics";
 
 const HEART_SIZE = 1.05;                 // scale of the heart curve (about 34 px wide)
 const HEART_GAP = 44;                    // px between hearts
 const HEARTS_X = 40;                     // first heart, bottom-left corner
-const HEARTS_Y = WORLD.height - 44;
+const HEARTS_Y = VIEW.height - 44;
 const HEART_COLOR = 0xff4d6d;
 const BREAK_TIME = 0.8;                  // seconds a broken heart takes to fall apart and vanish
 

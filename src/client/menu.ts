@@ -1,4 +1,4 @@
-import { WORLD } from "../shared/physics";
+import { VIEW } from "../shared/physics";
 import { MODES, type ModeId } from "../shared/modes";
 import Phaser from "phaser";
 import { cheat, onTyped } from "./secret";
@@ -6,12 +6,12 @@ import { cheat, onTyped } from "./secret";
 export class MenuScene extends Phaser.Scene {
   private devMode = false;            // kept when we come back from a game, reset when the page reloads
   private static readonly LAYOUT = {
-    titleX: WORLD.width / 2,        // 800  – everything centred horizontally
-    titleY: WORLD.height * 0.22,    // ~200 – the game title
-    subtitleY: WORLD.height * 0.30,    // ~270 – "choose a mode"
-    firstButtonY: WORLD.height * 0.45, // ~405 – the first button
+    titleX: VIEW.width / 2,        // 800  – everything centred horizontally
+    titleY: VIEW.height * 0.22,    // ~200 – the game title
+    subtitleY: VIEW.height * 0.30,    // ~270 – "choose a mode"
+    firstButtonY: VIEW.height * 0.45, // ~405 – the first button
     buttonGap: 80,                     // space between buttons (vertical)
-    controlsY: WORLD.height - 150,      // ~830 – controls hint at the bottom
+    controlsY: VIEW.height - 150,      // ~830 – controls hint at the bottom
   } as const;
 
   constructor() {

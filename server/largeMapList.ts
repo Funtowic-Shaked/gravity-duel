@@ -1,34 +1,17 @@
 import type { Planet, Position } from "../src/shared/physics";
+import { WORLD, placeAt } from "../src/shared/physics";
 import type { GameMap } from "./mapList";
 import { makePlanet } from "./maps";
 
-// 20 maps for the big-world version of the game, 18 picked from 250 generated ones, plus 2 with moving planets.
-// The 15 maps in mapList.ts are for the small 1600 x 900 world and are not changed by this file.
-// How they were tested: README.md next to this folder.
-
-// The world size these maps were made for. For another size use scaleMap() below.
-export const LARGE_WORLD = { width: 6400, height: 3600 };
+// The 20 maps of the game, 18 picked from 250 generated ones, plus 2 with moving planets.
+// The 15 maps in mapList.ts are the old ones, for a world of one screen (1600 x 900).
+// These are made for a world of 6400 x 3600 (WORLD in physics.ts).
 
 export type PlanetKind = "moon" | "rock" | "gas" | "sun" | "iron";
 
 // a normal Planet plus what it's made of, so the drawing code can give each kind its own colour
 export interface LargePlanet extends Planet {
     kind: PlanetKind;
-    color: number;
-    orbit?: Orbit;   // only planets that move have one
-}
-
-// an oval path around another planet of the same map
-export interface Orbit {
-    around: number;    // index of the planet in the middle (it must come earlier in the list)
-    radiusX: number;
-    radiusY: number;
-    period: number;    // seconds for one full trip, negative = the other way round
-    phase: number;     // angle at time 0, radians
-}
-
-export interface LargeMap extends GameMap {
-    planets: LargePlanet[];
 }
 
 // ---------- planet kinds ----------
@@ -49,25 +32,8 @@ function orbiting(planet: LargePlanet, around: number, radiusX: number, radiusY:
     return { ...planet, orbit: { around, radiusX, radiusY, period, phase } };
 }
 
-// Where every planet is at a moment in time. It only depends on the time, so the server and
-// all players get the same answer without sending planet positions over the network.
-export function placeAt(planets: LargePlanet[], seconds: number): LargePlanet[] {
-    const placed: LargePlanet[] = [];
-    for (const p of planets) {
-        if (p.orbit === undefined) {
-            placed.push(p);
-            continue;
-        }
-        const o = p.orbit;
-        const middle = placed[o.around];   // already moved, so a moon follows its planet
-        const a = o.phase + (seconds / o.period) * Math.PI * 2;
-        placed.push({ ...p, posX: middle.posX + Math.cos(a) * o.radiusX, posY: middle.posY + Math.sin(a) * o.radiusY });
-    }
-    return placed;
-}
-
 // ---------- the maps ----------
-export const LARGE_MAPS: LargeMap[] = [
+export const LARGE_MAPS: GameMap[] = [
     {   // MOVING: three rings of planets circle the sun, the inner ones fastest
         name: "Clockwork",
         planets: placeAt([
@@ -746,31 +712,12 @@ export const LARGE_MAPS: LargeMap[] = [
     },
 ];
 
-export function randomLargeMap(): LargeMap {
+export function randomLargeMap(): GameMap {
     return LARGE_MAPS[Math.floor(Math.random() * LARGE_MAPS.length)];
-}
-
-// Move everything in a map to fit another world size. Planets keep their size and gravity, only the space
-// between them changes. 4800 x 2700 is busier and 8000 x 4500 is emptier. Below 4800 x 2700 planets get too close together.
-export function scaleMap(map: LargeMap, width: number, height: number): LargeMap {
-    const sx = width / LARGE_WORLD.width;
-    const sy = height / LARGE_WORLD.height;
-    return {
-        name: map.name,
-        planets: placeAt(map.planets.map(p => {
-            const moved = { ...p, posX: p.posX * sx, posY: p.posY * sy };
-            // orbits around the sun grow with the map, but a moon stays close to its planet
-            const o = p.orbit;
-            if (o === undefined || map.planets[o.around].orbit !== undefined) return moved;
-            return { ...moved, orbit: { ...o, radiusX: o.radiusX * sx, radiusY: o.radiusY * sy, period: o.period * sx } };   // longer path, longer trip: same speed
-        }), 0),
-        nebulas: map.nebulas.map(n => ({ ...n, x: n.x * sx, y: n.y * sy, size: n.size * sx })),
-    };
 }
 
 // ---------- start spots (also where the stations go) ----------
 // Everyone starts on a big oval around the middle. The spots are the same DISTANCE apart along the oval.
-// (room.ts spaces them by ANGLE. On a wide oval that crowds the players on the left and right together.)
 const OVAL = 0.35;             // oval radius, as a part of the world size
 const START_CLEARANCE = 140;   // px from a start spot to a planet's surface, so there is room for a station
 const START_PULL = 90;         // most gravity allowed at a start spot, px/s² (the main engine gives 200)
@@ -812,9 +759,9 @@ function pullAt(pos: Position, planets: Planet[]): number {
 
 // one start spot for each player. Slot 0 is just right of the top, then clockwise.
 // In Teams the first half (blue) gets the right side and the second half (red) gets the left side.
-export function startSpots(map: GameMap, total: number, world = LARGE_WORLD): Position[] {
-    const radiusX = world.width * OVAL;
-    const radiusY = world.height * OVAL;
+export function startSpots(map: GameMap, total: number): Position[] {
+    const radiusX = WORLD.width * OVAL;
+    const radiusY = WORLD.height * OVAL;
     const spots: Position[] = [];
     for (let slot = 0; slot < total; slot++) {
         let best: Position = { x: 0, y: 0 };
@@ -823,7 +770,7 @@ export function startSpots(map: GameMap, total: number, world = LARGE_WORLD): Po
         for (let attempt = 0; attempt < 9; attempt++) {
             const slide = Math.ceil(attempt / 2) * SMALL_STEP * (attempt % 2 === 1 ? 1 : -1);
             const a = ovalAngle(0.75 + (slot + 0.5) / total + slide, radiusX, radiusY);   // 0.75 = the top
-            const pos = { x: world.width / 2 + Math.cos(a) * radiusX, y: world.height / 2 + Math.sin(a) * radiusY };
+            const pos = { x: WORLD.width / 2 + Math.cos(a) * radiusX, y: WORLD.height / 2 + Math.sin(a) * radiusY };
             const crowded = map.planets.some(p => Math.hypot(p.posX - pos.x, p.posY - pos.y) < p.radius + START_CLEARANCE);
             const score = pullAt(pos, map.planets) + (crowded ? 1000 : 0);
             if (score < bestScore) {
@@ -838,6 +785,6 @@ export function startSpots(map: GameMap, total: number, world = LARGE_WORLD): Po
 }
 
 // ships should start facing the middle of the map: use this as ship.angle
-export function startAngle(spot: Position, world = LARGE_WORLD): number {
-    return Math.atan2(world.height / 2 - spot.y, world.width / 2 - spot.x);
+export function startAngle(spot: Position): number {
+    return Math.atan2(WORLD.height / 2 - spot.y, WORLD.width / 2 - spot.x);
 }
