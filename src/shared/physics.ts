@@ -9,8 +9,8 @@ export const LAUNCH_BOOST = 20;
 export const PLANET_RADIUS = 30;      // a "normal" planet; maps pick sizes around it
 export const PLANET_MASS = 3000000;   // mass of a PLANET_RADIUS planet (bigger planets are heavier)
 export const MAX_SPEED = 350;         // speed limiter for ships, px/s
-export const BULLET_SPEED = 300;
-export const BULLET_LIFE = 2.5;
+export const BULLET_SPEED = 600;      // lasers: always this fast, the ship's speed is NOT added (faster than MAX_SPEED, so you never catch your own shot)
+export const BULLET_LIFE = 1.5;       // seconds -> about 900 px of reach
 export const WORLD = { width: 1600, height: 900 };
 export const ASTEROID_MARGIN = 80;   // asteroids are removed once this far outside the screen
 
@@ -262,8 +262,8 @@ export function fireBullet(ship: Ship, bullets: Bullet[]) {
     tag: "bullet",
     x: nose.x,
     y: nose.y,
-    velX: ship.velX + Math.cos(ship.angle) * BULLET_SPEED,
-    velY: ship.velY + Math.sin(ship.angle) * BULLET_SPEED,
+    velX: Math.cos(ship.angle) * BULLET_SPEED,   // only the nose direction matters
+    velY: Math.sin(ship.angle) * BULLET_SPEED,
     life: BULLET_LIFE,
     ownerId: ship.ownerId,
     color: ship.color,

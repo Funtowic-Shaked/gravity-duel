@@ -4,6 +4,7 @@ import { Connection } from "./client/net";
 import { drawBackGround, drawResult, drawWorld } from "./client/render";
 import { WORLD, updateShip, updateBullets, updateAsteroids } from "./shared/physics";
 import { Effects } from "./client/effects";
+import { Hearts } from "./client/hearts";
 import "./style.css";
 import type { ModeId } from "./shared/modes";
 import { MenuScene } from "./client/menu"
@@ -20,7 +21,8 @@ class GameScene extends Phaser.Scene {
   private bgGfx!: Phaser.GameObjects.Graphics;   // stars + nebula, drawn once
   private bgDrawn = false;
   private resultText!: Phaser.GameObjects.Text;
-  private livesText!: Phaser.GameObjects.Text;
+  private hudGfx!: Phaser.GameObjects.Graphics;   // hearts, drawn on top of everything
+  private hearts = new Hearts();
   private skipButton!: Phaser.GameObjects.Text;   // lobby only: start early when everyone presses it
   private mode!: ModeId;
   private dev = false;   // developer mode: alone in a private room
@@ -34,6 +36,7 @@ class GameScene extends Phaser.Scene {
      // the scene object is reused for the next game, so reset its flags
      this.leaving = false;
      this.effects = new Effects();
+     this.hearts = new Hearts();
      this.bgDrawn = false;
   }
   create() {
@@ -41,7 +44,7 @@ class GameScene extends Phaser.Scene {
     this.bgGfx = this.add.graphics();
     this.gfx = this.add.graphics();
     this.resultText = this.add.text(WORLD.width / 2, 40, "", { fontSize: "32px", color: "#ffffff" }).setOrigin(0.5);
-    this.livesText = this.add.text(WORLD.width / 8, WORLD.height - 40, "", { fontSize: "18px", color: "#ffffff" }).setOrigin(0.5);
+    this.hudGfx = this.add.graphics();
     this.skipButton = this.add.text(WORLD.width / 2, 95, "", { fontSize: "24px", color: "#ffffff", backgroundColor: "#3b4cca", padding: { x: 16, y: 8 } })
       .setOrigin(0.5).setVisible(false).setInteractive({ useHandCursor: true });
     this.skipButton.on("pointerdown", () => this.net.sendSkip());
@@ -73,16 +76,14 @@ class GameScene extends Phaser.Scene {
     const world = this.net.latest;
     if (world !== null) {
       updateAsteroids(seconds, this.net.planets, world.asteroids);   // asteroids move in every phase
+      const me = world.players.find(p => p.id === this.net.myId);
+      if (me !== undefined) this.hearts.setLives(me.lives);         // a lost life breaks a heart
       if (world.phase === "playing") {
         for (const p of world.players) {
           const keys = p.id === this.net.myId ? input : p.input;
           updateShip(seconds, p.ship, world.bullets, { ...keys, fire: false }, this.net.planets);
         }
         world.bullets = updateBullets(seconds, this.net.planets, world.bullets);
-        const player = world.players.find((p) => (p.id === this.net.myId));
-        if (player !== undefined) {
-          this.livesText.setText("lives: " + player.lives)
-        }
       }
     }
     // explosions the server told us about: particles + a small screen shake for big ones
@@ -92,6 +93,7 @@ class GameScene extends Phaser.Scene {
     }
     this.net.explosions = [];
     this.effects.update(seconds);
+    this.hearts.update(seconds);
     this.draw();
   }
 
@@ -116,7 +118,7 @@ class GameScene extends Phaser.Scene {
     this.gfx.clear();
     this.drawSkipButton();
     if (this.net.latest) {
-      drawWorld(this.gfx, this.net.latest, this.net.planets);
+      drawWorld(this.gfx, this.net.latest, this.net.planets, this.net.myId);
       this.effects.draw(this.gfx);
       if (this.net.latest.phase === "playing") {
         this.resultText.setText("")
@@ -129,7 +131,9 @@ class GameScene extends Phaser.Scene {
           : `Starting in ${Math.ceil(startsIn)}s  (${count} players)`);
       }
     }
-    if (this.net.result) drawResult(this.resultText, this.net.result, this.livesText);
+    if (this.net.result) drawResult(this.resultText, this.net.result);
+    this.hudGfx.clear();
+    this.hearts.draw(this.hudGfx);
 
     // the game ended for us: show the result for 3 seconds, then back to the menu (only schedule it once)
     if (this.net.result && !this.leaving) {

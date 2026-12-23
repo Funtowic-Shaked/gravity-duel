@@ -259,6 +259,7 @@ export class Room {
         players.forEach((p, i) => {
             const spawn = this.spawnPoint(i, players.length);
             p.ship = makeShip(spawn.x, spawn.y, p.id, p.color, p.ship.team);
+            p.spawn = spawn;   // the station moves with the start spot
             p.lives = 3;
         });
     }

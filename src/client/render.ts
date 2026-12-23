@@ -30,9 +30,13 @@ export function drawBackGround(gfx: Phaser.GameObjects.Graphics, stars: Star[], 
     }
 }
 
-export function drawWorld(gfx: Phaser.GameObjects.Graphics, snapshot: SnapshotMessage, planets: Planet[]) {
+export function drawWorld(gfx: Phaser.GameObjects.Graphics, snapshot: SnapshotMessage, planets: Planet[], myId: string) {
     for (const planet of planets) {
         drawPlanet(gfx, planet.posX, planet.posY, planet.radius);
+    }
+    // a small station at every start spot, marked in the colour of the ship that starts there
+    for (const player of snapshot.players) {
+        drawStation(gfx, player.spawn.x, player.spawn.y, player.color);
     }
 
     // bullets (under the ships)
@@ -56,7 +60,34 @@ export function drawWorld(gfx: Phaser.GameObjects.Graphics, snapshot: SnapshotMe
     // ships
     for (const player of snapshot.players) {
         if (player.lives > 0)
-            drawShip(gfx, player.ship, player.input);
+            drawShip(gfx, player.ship, player.input, player.id === myId);
+    }
+}
+
+// start station: a metal octagon pad with a ring and 4 marker lights in the ship's colour (looks only, nothing collides with it)
+function drawStation(gfx: Phaser.GameObjects.Graphics, x: number, y: number, color: number) {
+    gfx.lineStyle(1, color, 0.25);                      // faint outer ring
+    gfx.strokeCircle(x, y, 30);
+    const pad: { x: number; y: number }[] = [];
+    for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+        pad.push({ x: x + Math.cos(a) * 17, y: y + Math.sin(a) * 17 });
+    }
+    gfx.fillStyle(0x2a2f45, 0.9);
+    fillPoly(gfx, pad);
+    gfx.lineStyle(1.5, 0x8a93b8, 0.8);
+    strokePoly(gfx, pad);
+    gfx.lineStyle(2, color, 0.8);                       // coloured landing ring
+    gfx.strokeCircle(x, y, 10);
+    gfx.fillStyle(0x161a28, 1);
+    gfx.fillCircle(x, y, 5);
+    for (let k = 0; k < 4; k++) {                       // marker lights on the corners
+        const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+        const lx = x + Math.cos(a) * 14, ly = y + Math.sin(a) * 14;
+        gfx.fillStyle(color, 0.3);
+        gfx.fillCircle(lx, ly, 4);
+        gfx.fillStyle(color, 1);
+        gfx.fillCircle(lx, ly, 2);
     }
 }
 
@@ -103,11 +134,17 @@ function drawPlanet(gfx: Phaser.GameObjects.Graphics, x: number, y: number, r: n
     gfx.strokeCircle(x, y, r + 3);
 }
 
-function drawShip(gfx: Phaser.GameObjects.Graphics, ship: Ship, input: ShipInput) {
+// isMe: your own ship is a bit bigger, has a thick outline and a faint circle in its colour,
+// so you find it at a glance (in Teams your teammates have the same colour, but no circle)
+function drawShip(gfx: Phaser.GameObjects.Graphics, ship: Ship, input: ShipInput, isMe: boolean) {
   const back = ship.angle + Math.PI;
-  // glow
-  gfx.fillStyle(ship.color, 0.12);
-  gfx.fillCircle(ship.x, ship.y, 20);
+  const scale = isMe ? 1.2 : 1;
+  if (isMe) {
+    gfx.fillStyle(ship.color, 0.14);
+    gfx.fillCircle(ship.x, ship.y, 26);
+    gfx.lineStyle(2, ship.color, 0.5);
+    gfx.strokeCircle(ship.x, ship.y, 26);
+  }
   // flame: random length every frame makes it flicker
   if (input.thrust) {
     const outer = [
@@ -149,14 +186,15 @@ function drawShip(gfx: Phaser.GameObjects.Graphics, ship: Ship, input: ShipInput
   }
   // body: an arrowhead with a notch at the back
   const body = [
-    pointAt(ship, ship.angle, SHIP_NOSE + 2),
-    pointAt(ship, ship.angle + 2.4, SHIP_BACK + 2),
-    pointAt(ship, back, 5),
-    pointAt(ship, ship.angle - 2.4, SHIP_BACK + 2),
+    pointAt(ship, ship.angle, (SHIP_NOSE + 2) * scale),
+    pointAt(ship, ship.angle + 2.4, (SHIP_BACK + 2) * scale),
+    pointAt(ship, back, 5 * scale),
+    pointAt(ship, ship.angle - 2.4, (SHIP_BACK + 2) * scale),
   ];
   gfx.fillStyle(ship.color);
   fillPoly(gfx, body);
-  gfx.lineStyle(1.5, 0xffffff, 0.55);
+  if (isMe) gfx.lineStyle(3, 0xffffff, 0.95);   // bold outline for your ship
+  else gfx.lineStyle(1.5, 0xffffff, 0.55);
   strokePoly(gfx, body);
   // cockpit
   const cockpit = pointAt(ship, ship.angle, 4);
@@ -181,9 +219,7 @@ function strokePoly(gfx: Phaser.GameObjects.Graphics, pts: { x: number; y: numbe
   gfx.strokePath();
 }
 
-export function drawResult(text: Phaser.GameObjects.Text, result: "win" | "lose", lives: Phaser.GameObjects.Text) {
+export function drawResult(text: Phaser.GameObjects.Text, result: "win" | "lose") {
     text.setText(result === "win" ? "You win!" : "You're out!");
-    if(result === "lose")
-        lives.setText("lives: 0");
 
 }

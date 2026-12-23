@@ -24,6 +24,7 @@ export interface Player {
   color: number;
   input: ShipInput;
   lives: number;
+  spawn: { x: number; y: number };   // where this player's ship starts: a station is drawn there
 }
 export interface WelcomeMessage {
   tag: "welcome";
@@ -78,7 +79,8 @@ export function makePlayer(id: string, color: number, x: number, y: number, team
     color,
     ship: makeShip(x, y, id, color, team),
     input: makeInput(),
-    lives: 3
+    lives: 3,
+    spawn: { x, y }
   };
 }
 
