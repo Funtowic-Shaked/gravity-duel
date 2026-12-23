@@ -1,7 +1,7 @@
 import type { Nebula, Planet, ShipInput, Star } from "../shared/physics";
 import type {ExplosionMessage, NetMessage, SnapshotMessage} from "../shared/messages";
 import { makeInputMessage } from "../shared/messages";
-import type { ModeId } from "../shared/modes";
+import type { BotLevel, ModeId } from "../shared/modes";
 
 export class Connection {
   private readonly socket: WebSocket;
@@ -55,6 +55,11 @@ export class Connection {
   sendSkip() {
     if (this.socket.readyState !== WebSocket.OPEN) return;
     this.socket.send(JSON.stringify({ tag: "skip" }));
+  }
+
+  sendAddBot(level: BotLevel) {
+    if (this.socket.readyState !== WebSocket.OPEN) return;
+    this.socket.send(JSON.stringify({ tag: "addBot", level: level }));
   }
 
   sendInput(input: ShipInput, cheat: boolean) {

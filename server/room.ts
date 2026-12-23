@@ -1,12 +1,13 @@
 import type { Asteroid, Bullet, Nebula, Planet, Star } from "../src/shared/physics";
 import { WORLD, updateShip, updateBullets, findHit, makeShip, updateAsteroids, contactWithPlanet, gravityToPlanet, outsideWorld, ASTEROID_MARGIN, SHIP_BACK } from "../src/shared/physics";
 import { randomAsteroid, ASTEROIDS } from "./asteroids";
+import { Bot } from "./bots";
 import type { GameMap } from "./mapList";
 import { type Player, makePlayer, makeSnapshot } from "../src/shared/messages";
 import type { Phase, NetMessage } from "../src/shared/messages";
 import { clamp } from "./validate";
-import type {ModeId} from "../src/shared/modes.ts";
-import {MODES} from "../src/shared/modes.ts";
+import type {BotLevel, ModeId} from "../src/shared/modes.ts";
+import {BOT_LEVELS, MODES} from "../src/shared/modes.ts";
 import WebSocket from "ws"
 
 const TEAM_COLORS = [0x4da6ff, 0xff4d6d];   // Teams: blue team, red team
@@ -25,7 +26,8 @@ export class Room {
     private skippedAt: number | null = null;   // tick when the last player pressed skip, null = not everyone has
     private cheaters = new Set<string>();      // ids of the players in cheat mode: their shots always hit
     private freeColors: number[];
-    private players = new Map<WebSocket, Player>();
+    private players = new Map<WebSocket, Player>();   // the real people
+    private bots: Bot[] = [];                         // computer players, they have no socket
     private bullets: Bullet[] = [];
     private asteroids: Asteroid[] = [];
     private nextAsteroid = 2 * Room.TICK_RATE;   // tick when the next asteroid flies in
@@ -43,16 +45,35 @@ export class Room {
         this.mode = mode;
         this.dev = dev;
     }
-    addPlayer(socket: WebSocket) {
+    // everybody with a ship: the people first, then the bots
+    private everyone(): Player[] {
+        return [...this.players.values(), ...this.bots.map(b => b.player)];
+    }
+
+    // the SERVER creates every player: team, colour, start spot and id
+    private newPlayer(): Player {
         const team = this.pickTeam();
         // Teams: one colour per team so you can tell friend from enemy, otherwise one colour per player
         const color = MODES[this.mode].teams ? TEAM_COLORS[team] : (this.freeColors.shift() ?? 0xffffff);
-        const spawn = this.spawnPoint(this.players.size, MODES[this.mode].size);
-        const player = makePlayer(crypto.randomUUID(), color, spawn.x, spawn.y, team);   // the SERVER creates the player and id
+        const spawn = this.spawnPoint(this.everyone().length, MODES[this.mode].size);
+        return makePlayer(crypto.randomUUID(), color, spawn.x, spawn.y, team);
+    }
+
+    // fill one free seat with a bot, only before the round starts
+    private addBot(level: BotLevel) {
+        if (this.phase !== "waiting" || this.dev || this.isFull()) return;
+        const bot = new Bot(this.newPlayer(), level);
+        this.bots.push(bot);
+        this.skips.add(bot.player.id);      // bots are always ready
+        this.countSince = this.tickCount;   // count changed -> the 30s start timer restarts
+    }
+
+    addPlayer(socket: WebSocket) {
+        const player = this.newPlayer();
         this.players.set(socket, player);
         this.countSince = this.tickCount;   // count changed -> the 30s start timer restarts
         this.updateSkip();                  // the new player hasn't pressed skip yet
-        socket.send(JSON.stringify({ tag: "welcome", id: player.id, color, stars: this.stars, planets: this.planets, nebulas: this.nebulas }));
+        socket.send(JSON.stringify({ tag: "welcome", id: player.id, color: player.color, stars: this.stars, planets: this.planets, nebulas: this.nebulas }));
         console.log("player connected", player.id);
     }
     removePlayer(socket: WebSocket) {
@@ -89,7 +110,10 @@ export class Room {
         this.tickAsteroids(seconds);   // asteroids fly in every phase, so the waiting screen is alive too
         if (this.phase === "playing") {
             const cheatShots: Player[] = [];   // cheaters who fired in this tick
-            for (const player of this.players.values()) {
+            for (const bot of this.bots) {
+                if (bot.player.lives > 0) bot.think(seconds, { players: this.everyone(), asteroids: this.asteroids, planets: this.planets });
+            }
+            for (const player of this.everyone()) {
                 if (player.lives > 0) {
                     if (player.input.fire && this.cheaters.has(player.id)) {
                         cheatShots.push(player);
@@ -101,7 +125,7 @@ export class Room {
             }
             this.bullets = updateBullets(seconds, this.planets, this.bullets); // ONCE per tick, outside the loop
             const justDied: Player[] = [];
-            const players_ = [...this.players.values()];
+            const players_ = this.everyone();
             this.bullets = this.bullets.filter(bullet => {
                 const hit = findHit(bullet, players_);
                 if (hit === undefined) return true;   // no hit → keep the bullet
@@ -133,7 +157,7 @@ export class Room {
             }
         }
         if (this.tickCount % 3 === 0) {                         // 20 snapshots/sec
-            const snapshot = JSON.stringify(makeSnapshot([...this.players.values()], this.bullets, this.asteroids, this.phase, this.phase === "waiting" ? this.startsIn() : null, [...this.skips]));
+            const snapshot = JSON.stringify(makeSnapshot(this.everyone(), this.bullets, this.asteroids, this.phase, this.phase === "waiting" ? this.startsIn() : null, [...this.skips]));
             for (const socket of this.players.keys()) {
                 socket.send(snapshot);
             }
@@ -206,6 +230,7 @@ export class Room {
                 const turn = clamp(msg.input.turn);
                 player.input = { turn: turn, thrust: msg.input.thrust === true, reverse: msg.input.reverse === true, strafe: strafe, fire: player.input.fire || msg.input.fire === true };
             }
+            if (msg.tag === "addBot" && Object.hasOwn(BOT_LEVELS, msg.level)) this.addBot(msg.level);   // never trust the client: only a level we know
             // skip counts once per player, and only while a countdown is running (enough players are here)
             if (msg.tag === "skip" && this.phase === "waiting" && this.startsIn() !== null && !this.skips.has(player.id)) {
                 this.skips.add(player.id);
@@ -217,11 +242,11 @@ export class Room {
     }
 
     isEmpty(): boolean {
-        return this.players.size === 0;
+        return this.players.size === 0;   // bots don't count: without people the room closes
     }
 
     isFull(): boolean {
-        return this.players.size >= MODES[this.mode].size;
+        return this.everyone().length >= MODES[this.mode].size;
     }
 
     canJoin(mode: ModeId): boolean{
@@ -232,8 +257,9 @@ export class Room {
     private startsIn(): number | null {
         const mode = MODES[this.mode];
         if (this.dev || this.isFull()) return 0;   // developer mode never waits for more players
-        if (this.players.size < mode.min) return null;
-        if (mode.teams && this.players.size % 2 !== 0) return null;   // Teams needs an even count
+        const count = this.everyone().length;
+        if (count < mode.min) return null;
+        if (mode.teams && count % 2 !== 0) return null;   // Teams needs an even count
         const waited = (this.tickCount - this.countSince) / Room.TICK_RATE;
         const countdown = START_DELAY - waited;
         if (this.skippedAt === null) return Math.max(0, countdown);
@@ -244,7 +270,7 @@ export class Room {
     private startRound() {
         this.phase = "playing";
         this.bullets = [];
-        const players = [...this.players.values()];
+        const players = this.everyone();
         if (MODES[this.mode].teams) {
             // people may have left while waiting, so split evenly now: keep blue players first, first half -> blue
             players.sort((a, b) => a.ship.team - b.ship.team);
@@ -266,7 +292,7 @@ export class Room {
 
     // Teams: join the smaller team. Other modes: every player is a team of one
     private pickTeam(): number {
-        const used = [...this.players.values()].map(p => p.ship.team);
+        const used = this.everyone().map(p => p.ship.team);
         if (MODES[this.mode].teams) {
             const blue = used.filter(t => t === 0).length;
             return blue <= used.length - blue ? 0 : 1;

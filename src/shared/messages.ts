@@ -1,5 +1,5 @@
 import { type Ship, type Bullet, type ShipInput, makeShip, makeInput, type Star, type Planet, type Nebula, type Asteroid} from "./physics";
-import type { ModeId } from "./modes";
+import type { BotLevel, ModeId } from "./modes";
 /*
 isType
 ---------------------------------------------------------------
@@ -44,6 +44,12 @@ export interface InputMessage {
 // "I'm ready, start early": when every player in the room sent it, the round starts in 5 seconds
 export interface SkipMessage {
   tag: "skip";
+}
+
+// fill one free seat in the waiting room with a computer player
+export interface AddBotMessage {
+  tag: "addBot";
+  level: BotLevel;
 }
 
 export interface SnapshotMessage{
@@ -99,5 +105,5 @@ export function makeJoinMessage(mode: ModeId){
 /*Types
 ---------------------------------------------------------------
 */
-export type NetMessage = SnapshotMessage| InputMessage | WelcomeMessage| WinMessage| LoseMessage | JoinMessage | ExplosionMessage | SkipMessage;   // more message types will join later
+export type NetMessage = SnapshotMessage| InputMessage | WelcomeMessage| WinMessage| LoseMessage | JoinMessage | ExplosionMessage | SkipMessage | AddBotMessage;   // more message types will join later
 export type Phase = "waiting" | "playing" | "over";

@@ -16,6 +16,8 @@ An online multiplayer space shooter that runs in the browser. Ships fly around a
 
 Pick a mode in the menu and you are matched into an open room for that mode. The round starts when the room is full (or, in FFA and Teams, after the 30 second countdown). During that countdown every player can press **Skip**, and once all of them have, the round starts in 5 seconds. When it ends you see the result and go back to the menu.
 
+**Bots:** in the waiting room, press **Easy**, **Medium** or **Hard** to fill a free seat with a bot. You can add several, mix the levels, and play with friends and bots in the same round. The bots live in `server/bots.ts`: each one presses the same keys as a player, so they follow the same physics.
+
 **Developer mode:** type `shaked` in the menu (no text box, just type), then pick any mode to play alone in a private room. It starts at once and runs until you lose your last life or press Esc. Type the name again to turn it off.
 
 ## Controls

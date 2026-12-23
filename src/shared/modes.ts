@@ -7,3 +7,11 @@ export const MODES = {
 
 export type ModeId = keyof typeof MODES;   // "duel" | "ffa" | "teams"
 
+// how good a bot is. The numbers behind each level are in server/bots.ts
+export const BOT_LEVELS = {
+    easy:   { label: "Easy",   color: "#2e7d5b" },
+    medium: { label: "Medium", color: "#a86a12" },
+    hard:   { label: "Hard",   color: "#b3263f" },
+} as const;
+
+export type BotLevel = keyof typeof BOT_LEVELS;   // "easy" | "medium" | "hard"

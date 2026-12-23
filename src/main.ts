@@ -6,7 +6,7 @@ import { WORLD, updateShip, updateBullets, updateAsteroids } from "./shared/phys
 import { Effects } from "./client/effects";
 import { Hearts } from "./client/hearts";
 import "./style.css";
-import type { ModeId } from "./shared/modes";
+import { BOT_LEVELS, MODES, type BotLevel, type ModeId } from "./shared/modes";
 import { MenuScene } from "./client/menu"
 import { cheat, onTyped } from "./client/secret";
 
@@ -24,6 +24,7 @@ class GameScene extends Phaser.Scene {
   private hudGfx!: Phaser.GameObjects.Graphics;   // hearts, drawn on top of everything
   private hearts = new Hearts();
   private skipButton!: Phaser.GameObjects.Text;   // lobby only: start early when everyone presses it
+  private botButtons!: Phaser.GameObjects.Container;   // lobby only: fill a free seat with a bot
   private mode!: ModeId;
   private dev = false;   // developer mode: alone in a private room
   private effects = new Effects();   // explosion particles
@@ -48,6 +49,15 @@ class GameScene extends Phaser.Scene {
     this.skipButton = this.add.text(WORLD.width / 2, 95, "", { fontSize: "24px", color: "#ffffff", backgroundColor: "#3b4cca", padding: { x: 16, y: 8 } })
       .setOrigin(0.5).setVisible(false).setInteractive({ useHandCursor: true });
     this.skipButton.on("pointerdown", () => this.net.sendSkip());
+    // "Add a bot:  Easy  Medium  Hard", at the bottom of the screen
+    this.botButtons = this.add.container(WORLD.width / 2, WORLD.height - 40).setVisible(false);
+    this.botButtons.add(this.add.text(-180, 0, "Add a bot:", { fontSize: "24px", color: "#ffffff" }).setOrigin(1, 0.5));
+    (Object.keys(BOT_LEVELS) as BotLevel[]).forEach((level, i) => {
+      const button = this.add.text(-90 + i * 130, 0, BOT_LEVELS[level].label, { fontSize: "24px", color: "#ffffff", backgroundColor: BOT_LEVELS[level].color, padding: { x: 16, y: 8 } })
+        .setOrigin(0.5).setInteractive({ useHandCursor: true });
+      button.on("pointerdown", () => this.net.sendAddBot(level));
+      this.botButtons.add(button);
+    });
     this.keyboard = new Keyboard(this);
     this.net = new Connection(import.meta.env.VITE_SERVER_URL ?? "ws://localhost:3000", this.mode, this.dev);
     if (this.dev) {
@@ -109,6 +119,12 @@ class GameScene extends Phaser.Scene {
     this.skipButton.setAlpha(pressed ? 0.5 : 1);
   }
 
+  // shown in the lobby while there are free seats
+  private drawBotButtons() {
+    const world = this.net.latest;
+    this.botButtons.setVisible(world !== null && world.phase === "waiting" && !this.dev && world.players.length < MODES[this.mode].size);
+  }
+
   draw() {
     // the stars arrive once, in the welcome, so draw the background the first time they are here
     if (!this.bgDrawn && this.net.stars.length > 0) {
@@ -117,6 +133,7 @@ class GameScene extends Phaser.Scene {
     }
     this.gfx.clear();
     this.drawSkipButton();
+    this.drawBotButtons();
     if (this.net.latest) {
       drawWorld(this.gfx, this.net.latest, this.net.planets, this.net.myId);
       this.effects.draw(this.gfx);
